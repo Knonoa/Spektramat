@@ -27,6 +27,10 @@ class PrinterOriginalTest {
         "export-fixtures", listOf("rgb16.png", "rgb16.tif", "linear-float.tif", "sensor14.dng"),
     )
 
+    @Test fun gainMapJpegPrintUsesTheOriginalAfterWarmingATinyProxy() = assertNativeExports(
+        "phone-formats", listOf("ultra-hdr-adobe.jpg", "ultra-hdr-iso.jpg"),
+    )
+
     @Test fun heicAndMotionPhotoExportTheFullResolutionStill() {
         org.junit.Assume.assumeTrue(Build.VERSION.SDK_INT >= 34)
         assertNativeExports("phone-formats", listOf("sdr.heic", "sdr.avif", "motion.jpg"))

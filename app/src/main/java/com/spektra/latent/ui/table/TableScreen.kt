@@ -9,6 +9,9 @@ import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.annotation.RequiresApi
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -46,6 +49,9 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -79,6 +85,7 @@ import com.spektra.latent.data.CreativeSource
 import com.spektra.latent.data.Decoder
 import com.spektra.latent.engine.FilmEngine
 import com.spektra.latent.model.FilmStrip
+import com.spektra.latent.model.StripMode
 import com.spektra.latent.model.Shooting
 import com.spektra.latent.data.Library
 import com.spektra.latent.data.LightTableStore
@@ -86,6 +93,8 @@ import com.spektra.latent.data.Loupe
 import com.spektra.latent.data.Placement
 import com.spektra.latent.data.TableDoc
 import com.spektra.latent.data.PrintStorage
+import com.spektra.latent.data.PrintFormat
+import com.spektra.latent.data.Recipes
 import com.spektra.latent.data.SavedPrint
 import com.spektra.latent.model.Choice
 import com.spektra.latent.ui.*
@@ -95,6 +104,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.IntOffset
 import com.spektra.latent.ui.FileImage
 import com.spektra.latent.ui.Gap
@@ -107,6 +117,7 @@ import com.spektra.latent.ui.Notice
 import com.spektra.latent.ui.Ruler
 import com.spektra.latent.ui.SettingRow
 import com.spektra.latent.ui.Sheet
+import com.spektra.latent.ui.TextEntry
 import com.spektra.latent.ui.Toggle
 import com.spektra.latent.ui.Txt
 import com.spektra.latent.ui.Type
@@ -151,8 +162,21 @@ private class Target(val id: Long, val loupe: Boolean, val locked: Boolean, val 
  * lamp behind can be warmer, cooler, dimmer or off. What is seen can be saved
  * as a picture.
  */
+private enum class TableImport { Loose, Strip }
+private const val ROLL_ID = -1L // temporary placement, outside the persisted photo and loupe IDs
+internal class RollViewState {
+    var negative by mutableStateOf(false)
+    var pose by mutableStateOf<Placement?>(null)
+    var geometryWidth by mutableIntStateOf(0)
+}
+
 @Composable
-fun TableScreen(library: Library, store: LightTableStore, onOpen: (Long) -> Unit, onStrip: (List<Long>) -> Unit) {
+internal fun TableScreen(
+    library: Library, store: LightTableStore, recipes: Recipes,
+    onOpen: (Long) -> Unit, onStrip: (List<Long>) -> Unit,
+    strip: FilmStrip?, stripSession: Int, rollState: RollViewState, onStripChange: (FilmStrip) -> Unit,
+    onStripClose: () -> Unit, onStripExport: (PrintFormat) -> Unit,
+) {
     val context = LocalContext.current
     val app = context.applicationContext as LatentApp
     val shell = LocalShell.current
@@ -176,8 +200,6 @@ fun TableScreen(library: Library, store: LightTableStore, onOpen: (Long) -> Unit
     }
     var ratio by remember { mutableStateOf(prefs.getString("exportRatio","free").takeIf { id->EXPORT_RATIOS.any{it.wire==id} }?:"free") }
     var snap by remember { mutableStateOf(prefs.getBoolean("snap", false)) }
-    var stripPicking by remember { mutableStateOf(false) }
-    var stripPicked by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var selectedPhoto by remember { mutableStateOf<Long?>(null) }
     var selectedLoupe by remember { mutableStateOf<Long?>(null) }
     var delta by remember { mutableStateOf<Delta?>(null) }
@@ -186,11 +208,27 @@ fun TableScreen(library: Library, store: LightTableStore, onOpen: (Long) -> Unit
     var hud by remember { mutableStateOf<String?>(null) }
     var size by remember { mutableStateOf(IntSize.Zero) }
     var picking by remember { mutableStateOf(false) }
-    var picked by remember { mutableStateOf(setOf<Long>()) }
+    var importMode by rememberSaveable { mutableStateOf(TableImport.Loose) }
+    var importing by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf(emptyList<Long>()) }
     var exporting by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf<Job?>(null) }
     var gliding by remember { mutableStateOf<Job?>(null) }
+
+    val preview = strip?.let { rememberStripPreview(it, frames, stripSession) }
+    val negative = rollState.negative
+    var editingRoll by remember(stripSession) { mutableStateOf(false) }
+    var exportingRoll by remember(stripSession) { mutableStateOf(false) }
+    var rowCountInput by remember(stripSession) { mutableStateOf<String?>(null) }
+    val roll = if (preview != null) rollState.pose?.let { TableRoll(it, preview, negative) } else null
+    val currentRoll by rememberUpdatedState(roll)
+    val rollVisible = strip != null
+    val currentRollVisible by rememberUpdatedState(rollVisible)
+    val topPad = topInset().value * density
+    val bottomPad = bottomInset().value * density
+    val leftPad = (shell.insetLeft + leftInset()).value * density
+    val rightPad = rightInset().value * density
 
     // ---- the pictures: the thumbnail at once, then a larger copy as each is made
     val images = remember { mutableStateMapOf<Long, ImageBitmap>() }
@@ -264,16 +302,17 @@ fun TableScreen(library: Library, store: LightTableStore, onOpen: (Long) -> Unit
     }
 
     // ---- the window onto the table
-    fun fit(animate: Boolean = true) {
-        val b = exportBounds(doc, shape,exportRatio(ratio))
-        if (b == null || size.width == 0) {
+    fun fit(animate: Boolean = true, rollToFit: TableRoll? = currentRoll) {
+        val b = rollToFit?.let { it.pose.outline(it.height) } ?: exportBounds(doc, shape, exportRatio(ratio))
+        if (b == null || size.width == 0 || size.height == 0) {
             view = View()
             return
         }
-        val padTop = 96f * density
-        val padBottom = 200f * density
-        val s = min((size.width - 48f * density) / b.width, (size.height - padTop - padBottom) / b.height).coerceIn(0.05f, 4f)
-        val target = View(-(b.left + b.right) / 2 * s, -(b.top + b.bottom) / 2 * s + (padTop - padBottom) / 2, s)
+        val padTop = topPad + 20f * density
+        val padBottom = bottomPad + (if (rollToFit != null) 153f else 143f) * density
+        val scale = min((size.width - leftPad - rightPad - 40f * density).coerceAtLeast(size.width / 3f) / b.width,
+            (size.height - padTop - padBottom).coerceAtLeast(size.height / 4f) / b.height).coerceIn(.008f, 4f)
+        val target = View(-b.center.x * scale + (leftPad - rightPad) / 2, -b.center.y * scale + (padTop - padBottom) / 2, scale)
         gliding?.cancel()
         if (!animate || reduced) {
             view = target
@@ -290,11 +329,36 @@ fun TableScreen(library: Library, store: LightTableStore, onOpen: (Long) -> Unit
             }
         }
     }
-    LaunchedEffect(loaded, size, images.size) {
-        if (loaded && !fitted && size.width > 0 && (doc.placements.isEmpty() || images.isNotEmpty())) {
-            fit(false)
+    LaunchedEffect(loaded, size, images.size, rollVisible) {
+        if (loaded && !rollVisible && !fitted && size.width > 0 && (doc.placements.isEmpty() || images.isNotEmpty())) {
+            fit(false, rollToFit = null)
             fitted = true
         }
+    }
+    LaunchedEffect(stripSession, loaded, preview?.layout, size, leftPad, rightPad, topPad, bottomPad) {
+        if (!loaded || size.width == 0 || size.height == 0) return@LaunchedEffect
+        if (preview == null) {
+            if (rollState.pose != null) {
+                select(null, null)
+                rollState.pose = null
+                rollState.geometryWidth = 0
+                fit(false, rollToFit = null)
+            }
+            return@LaunchedEffect
+        }
+        val width = preview.layout.width
+        val pose = rollState.pose?.let {
+            if (rollState.geometryWidth > 0) it.copy(w = (it.w * width / rollState.geometryWidth).coerceIn(60f, 20000f)) else it
+        } ?: run {
+            val b = exportBounds(doc, shape)
+            val w = (width / preview.layout.pixelScale * 6f).coerceIn(60f, 20000f)
+            select(null, null)
+            panel = null
+            Placement(ROLL_ID, ROLL_ID, b?.let { it.right + w / 2 + 40f } ?: 0f, b?.center?.y ?: 0f, w)
+        }
+        rollState.pose = pose
+        rollState.geometryWidth = width
+        fit(false, TableRoll(pose, preview, negative))
     }
     LaunchedEffect(hud) {
         if (hud != null) {
@@ -343,6 +407,7 @@ fun TableScreen(library: Library, store: LightTableStore, onOpen: (Long) -> Unit
         shown, view, lamp, { images[it] }, shape, marks = true,
         selectedPhoto = selectedPhoto, selectedLoupe = selectedLoupe, guides = guides,
         plainLoupes = glass == null,
+        roll = roll?.let { TableRoll(it.pose.with(delta), it.preview, it.negative) },
     )
     // the table's lamp is this page's theme: over a lit table the glass is light, over a dark one dark
     PageScheme(light = lamp.on)
@@ -354,8 +419,11 @@ fun TableScreen(library: Library, store: LightTableStore, onOpen: (Long) -> Unit
         Canvas(
             Modifier
                 .fillMaxSize()
+                .then(if (strip != null && preview != null) Modifier.semantics {
+                    contentDescription = "台面上的整卷胶片 · ${if (negative) "负片" else "正片"}，${strip.frames.size} 格，${preview.layout.rows} 行，每行 ${preview.layout.columns} 格"
+                } else Modifier)
                 .then(if (Build.VERSION.SDK_INT >= 33 && glass != null) Modifier.lenses(glass as RuntimeShader) { scene } else Modifier)
-                .pointerInput(Unit) {
+                .pointerInput(leftPad, rightPad, topPad, bottomPad) {
                     var lastTap = 0L
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -363,8 +431,10 @@ fun TableScreen(library: Library, store: LightTableStore, onOpen: (Long) -> Unit
                         val start = down.position
                         // what is under the finger: a handle of the selected photograph, a loupe, a photograph, or the table
                         var target: Target? = null
-                        doc.placements.firstOrNull { it.id == selectedPhoto && !it.locked }?.let { p ->
-                            val h = p.w * shape(p.frameId)
+                        fun objectAt(id: Long?) = if (id == ROLL_ID) currentRoll?.pose else doc.placements.firstOrNull { it.id == id }
+                        fun objectHeight(p: Placement) = if (p.id == ROLL_ID) currentRoll?.height ?: p.w else p.w * shape(p.frameId)
+                        objectAt(selectedPhoto)?.takeUnless { it.locked }?.let { p ->
+                            val h = objectHeight(p)
                             val off = 7f * density / view.s
                             val turn = toScreen(local(p, 0f, -h / 2 - off - HANDLE_STEM * density / view.s))
                             val grow = toScreen(local(p, p.w / 2 + off, h / 2 + off))
@@ -375,7 +445,10 @@ fun TableScreen(library: Library, store: LightTableStore, onOpen: (Long) -> Unit
                         if (target == null) {
                             val at = toTable(start)
                             val l = hitLoupe(doc, at.x, at.y)
-                            val p = if (l == null) hitPhoto(doc, shape, at.x, at.y) else null
+                            val p = if (l != null) null else {
+                                currentRoll?.let { r -> r.pose.takeIf { it.contains(at, r.height) } }
+                                    ?: hitPhoto(doc, shape, at.x, at.y)
+                            }
                             target = if (l != null) Target(l.id, true, false) else if (p != null) Target(p.id, false, p.locked) else null
                         }
                         val t = target
@@ -390,7 +463,7 @@ fun TableScreen(library: Library, store: LightTableStore, onOpen: (Long) -> Unit
 
                         fun publish(d: Delta) {
                             if (t == null) return
-                            if (snap && t.handle == 0) {
+                            if (snap && t.handle == 0 && t.id != ROLL_ID) {
                                 val (settled, lines) = magnet(doc, shape, d, view)
                                 val now = if (settled.dx != d.dx || settled.dy != d.dy) "${settled.dx.roundToInt()},${settled.dy.roundToInt()}" else null
                                 if (now != null && now != caught) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -414,7 +487,7 @@ fun TableScreen(library: Library, store: LightTableStore, onOpen: (Long) -> Unit
                                 moved = true
                                 velocity = velocity * 0.7f + step * 0.3f
                                 if (t != null && t.handle != 0) {
-                                    val p = doc.placements.firstOrNull { it.id == t.id } ?: continue
+                                    val p = objectAt(t.id) ?: continue
                                     if (t.handle == 1) {
                                         val a0 = atan2(start.y - t.centre.y, start.x - t.centre.x)
                                         val a1 = atan2(c.position.y - t.centre.y, c.position.x - t.centre.x)
@@ -450,7 +523,7 @@ fun TableScreen(library: Library, store: LightTableStore, onOpen: (Long) -> Unit
                                 if (t != null && !t.locked && t.handle == 0) {
                                     // two fingers on a photograph size and turn it; on a loupe they size it
                                     var rotation = if (t.loupe) 0f else pinchRaw.rotation + (angle - p0[1]) * 180f / Math.PI.toFloat()
-                                    doc.placements.firstOrNull { !t.loupe && it.id == t.id }?.let { p ->
+                                    objectAt(t.id.takeUnless { t.loupe })?.let { p ->
                                         val to = snapAngle(p.rot + rotation)
                                         rotation = to - p.rot
                                         hud = "${normAngle(to).roundToInt()}°"
@@ -462,7 +535,7 @@ fun TableScreen(library: Library, store: LightTableStore, onOpen: (Long) -> Unit
                                     publish(raw)
                                 } else if (t == null || t.locked) {
                                     // two fingers on the table move closer or further, about the point between them
-                                    val s = (pinchView.s * distance / p0[0]).coerceIn(0.03f, 6f)
+                                    val s = (pinchView.s * distance / p0[0]).coerceIn(if (currentRollVisible) .008f else .03f, 6f)
                                     val k = s / pinchView.s
                                     val ox = p0[2] - size.width / 2f
                                     val oy = p0[3] - size.height / 2f
@@ -490,7 +563,7 @@ fun TableScreen(library: Library, store: LightTableStore, onOpen: (Long) -> Unit
                         delta = null
                         if (t != null && !t.locked && d != null) {
                             if (t.loupe) select(null, t.id) else select(t.id, null)
-                            commit(doc.with(d))
+                            if (t.id == ROLL_ID) rollState.pose = rollState.pose?.with(d) else commit(doc.with(d))
                         } else if (t == null && velocity.getDistance() > 2f) {
                             // let go while moving, the table coasts a little
                             var v = Offset(velocity.x.coerceIn(-40f * density, 40f * density), velocity.y.coerceIn(-40f * density, 40f * density))
@@ -507,7 +580,7 @@ fun TableScreen(library: Library, store: LightTableStore, onOpen: (Long) -> Unit
         ) {
             drawTable(scene)
         }
-        exportBounds(shown,shape,exportRatio(ratio))?.let { region ->
+        if (!rollVisible) exportBounds(shown,shape,exportRatio(ratio))?.let { region ->
             val start=toScreen(region.topLeft)
             val width=region.width*view.s
             val height=region.height*view.s
@@ -521,14 +594,14 @@ fun TableScreen(library: Library, store: LightTableStore, onOpen: (Long) -> Unit
         }
 
         // ---- nothing on the table yet
-        if (loaded && doc.placements.isEmpty()) {
+        if (loaded && doc.placements.isEmpty() && !rollVisible) {
             val grain = if (lamp.on) Color.Black.copy(alpha = .5f) else Color.White.copy(alpha = .5f)
             GlyphField(GlyphSubject.Room, Modifier.fillMaxSize(), noise = .14f, ink = grain, hot = grain)
         }
         },
         chrome = {
         val onTable = if (lamp.on) Color(0xFF17150F) else Ink.OnPhoto
-        if (loaded && doc.placements.isEmpty()) {
+        if (loaded && doc.placements.isEmpty() && !rollVisible) {
             Column(Modifier.align(Alignment.Center).padding(start = 40.dp + shell.insetLeft, end = 40.dp, bottom = 80.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Txt("一张没有边的观片台", Type.h1, color = onTable)
                 Gap(height = 10.dp)
@@ -537,7 +610,7 @@ fun TableScreen(library: Library, store: LightTableStore, onOpen: (Long) -> Unit
                     color = onTable.copy(alpha = .7f), maxLines = 3, align = androidx.compose.ui.text.style.TextAlign.Center,
                 )
                 Gap(height = 22.dp)
-                Btn("放照片上来", { picked = emptySet(); picking = true }, kind = BtnKind.Key, icon = Glyph.Plus, enabled = frames.isNotEmpty())
+                Btn("放照片上来", { picked = emptyList(); picking = true }, kind = BtnKind.Key, icon = Glyph.Plus)
                 if (frames.isEmpty()) {
                     Gap(height = 10.dp)
                     Txt("片库里还没有照片。", Type.micro, color = onTable.copy(alpha = .6f))
@@ -548,19 +621,37 @@ fun TableScreen(library: Library, store: LightTableStore, onOpen: (Long) -> Unit
         // ---- top: where this is, undo, saving a picture of it
         TopBar(
             title = "观片台",
-            sub = if (doc.placements.isEmpty()) "" else "${doc.placements.size} 张在台上",
+            sub = if (strip != null) "整卷 · ${strip.frames.size} 格" else if (doc.placements.isEmpty()) "" else "${doc.placements.size} 张在台上",
             actions = {
-                history.let { IconButton(Glyph.Undo, "撤销", { step(undone, redone) }, enabled = undone.isNotEmpty()) }
-                history.let { IconButton(Glyph.Redo, "重做", { step(redone, undone) }, enabled = redone.isNotEmpty()) }
-                val ids = doc.placements.map { it.frameId }.distinct().filter(frames::containsKey)
-                if (ids.size >= 2) IconButton(Glyph.Film, "制作整卷胶片", {
-                    stripPicked = ids.takeIf { it.size <= FilmStrip.MAX_FRAMES }?.toSet() ?: emptySet()
-                    stripPicking = true
-                })
-                BarSep()
-                IconButton(Glyph.Share, if (exporting) "正在导出" else "导出", { save() }, enabled = !exporting && doc.placements.isNotEmpty())
+                if (strip != null) {
+                    IconButton(Glyph.Close, "退出整卷观片", onStripClose)
+                    IconButton(Glyph.Settings, "整卷设置", { editingRoll = true })
+                    BarSep()
+                    IconButton(Glyph.Share, "导出整卷", { exportingRoll = true }, enabled = preview?.missing == false)
+                } else {
+                    history.let { IconButton(Glyph.Undo, "撤销", { step(undone, redone) }, enabled = undone.isNotEmpty()) }
+                    history.let { IconButton(Glyph.Redo, "重做", { step(redone, undone) }, enabled = redone.isNotEmpty()) }
+                    val ids = doc.placements.map { it.frameId }.distinct().filter(frames::containsKey)
+                    IconButton(Glyph.Film, "整卷观片", {
+                        if (ids.size in 2..FilmStrip.MAX_FRAMES) onStrip(ids)
+                        else { picked = ids.take(FilmStrip.MAX_FRAMES); picking = true }
+                    })
+                    BarSep()
+                    IconButton(Glyph.Share, if (exporting) "正在导出" else "导出", { save() }, enabled = !exporting && doc.placements.isNotEmpty())
+                }
             },
         )
+        if (strip != null && preview != null && (preview.pending > 0 || preview.missing || preview.unavailable > 0)) {
+            val status = when {
+                preview.missing -> "有照片已移出片库"
+                preview.pending > 0 -> "正在准备观片 ${preview.ready}/${strip.frames.size}"
+                else -> "${preview.unavailable} 格暂无法预览"
+            }
+            Box(Modifier.align(Alignment.TopCenter).padding(start = shell.insetLeft, top = topInset())
+                .glass(15.dp, GlassTone.Thin, shadow = false).padding(horizontal = 12.dp, vertical = 5.dp)) {
+                Txt(status, Type.micro, color = Ink.GlassText)
+            }
+        }
         hud?.let {
             Box(
                 Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(start = shell.insetLeft, top = GAP + 54.dp + 10.dp)
@@ -646,85 +737,158 @@ fun TableScreen(library: Library, store: LightTableStore, onOpen: (Long) -> Unit
                 Modifier.fillMaxWidth().glass(28.dp).pointerInput(Unit) { }.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                // what an export would contain is drawn on the table as a dashed frame; this sets its shape
-                Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Txt("导出比例", Type.label.copy(fontSize = 12.sp), color = Ink.GlassDim)
-                    Chips(EXPORT_RATIOS.opts(), ratio, { ratio = it; prefs.edit().putString("exportRatio", it).apply(); fit() }, Modifier.weight(1f), height = 32.dp)
+                if (strip != null && preview != null) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Seg(listOf(Opt("neg", "负片"), Opt("pos", "正片")), if (negative) "neg" else "pos",
+                            { rollState.negative = it == "neg" }, Modifier.weight(1f), block = true)
+                        if (strip.mode == StripMode.Sleeve) {
+                            val cols = preview.layout.columns
+                            IconButton(Glyph.Minus, "减少每行张数", {
+                                onStripChange(strip.copy(perRow = cols - 1))
+                            }, enabled = cols > 1)
+                            Btn("每行 $cols 张", { rowCountInput = cols.toString() }, size = BtnSize.Small)
+                            IconButton(Glyph.Plus, "增加每行张数", {
+                                onStripChange(strip.copy(perRow = cols + 1))
+                            }, enabled = cols < strip.frames.size)
+                        }
+                    }
+                } else {
+                    // The dashed frame shows what a loose-photo export will contain.
+                    Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Txt("导出比例", Type.label.copy(fontSize = 12.sp), color = Ink.GlassDim)
+                        Chips(EXPORT_RATIOS.opts(), ratio, { ratio = it; prefs.edit().putString("exportRatio", it).apply(); fit() }, Modifier.weight(1f), height = 32.dp)
+                    }
                 }
                 Row(Modifier.fillMaxWidth()) {
                     Tool(Glyph.Lamp, "背光", on = lamp.on) { panel = if (panel == "lamp") null else "lamp" }
-                    Tool(Glyph.Magnet, "吸附", on = snap) {
-                        snap = !snap
-                        prefs.edit().putBoolean("snap", snap).apply()
-                        notice = if (snap) "吸附开了：拖动的照片会和别的照片对齐，或者落在网格上。" else "吸附关了。"
+                    if (strip == null) {
+                        Tool(Glyph.Magnet, "吸附", on = snap) {
+                            snap = !snap
+                            prefs.edit().putBoolean("snap", snap).apply()
+                            notice = if (snap) "吸附开了：拖动的照片会和别的照片对齐，或者落在网格上。" else "吸附关了。"
+                        }
+                        Tool(Glyph.Arrange, "整理", enabled = doc.placements.isNotEmpty()) {
+                            commit(arranged(doc, shape))
+                            fit()
+                        }
                     }
-                    Tool(Glyph.Arrange, "整理", enabled = doc.placements.isNotEmpty()) {
-                        commit(arranged(doc, shape))
-                        fit()
-                    }
-                    Tool(Glyph.Fit, "看全部", enabled = doc.placements.isNotEmpty()) { fit() }
-                    Tool(Glyph.Loupe, "放大镜", enabled = doc.placements.isNotEmpty() && doc.loupes.size < 6) {
-                        val c = centre()
+                    Tool(Glyph.Fit, "看全部", enabled = roll != null || doc.placements.isNotEmpty()) { fit() }
+                    Tool(Glyph.Loupe, "放大镜", enabled = (roll != null || doc.placements.isNotEmpty()) && doc.loupes.size < 6) {
+                        val c = roll?.pose?.let { Offset(it.cx, it.cy) } ?: centre()
                         val id = doc.nextId
                         commit(doc.copy(loupes = doc.loupes + Loupe(id, c.x, c.y, size = 190f * density / view.s)))
                         select(null, id)
                     }
-                    Tool(Glyph.Plus, "放照片", enabled = frames.isNotEmpty()) { picked = emptySet(); picking = true }
+                    if (strip != null) Tool(Glyph.Plus, "放大", enabled = roll != null) {
+                        gliding?.cancel()
+                        val next = (view.s * 1.65f).coerceAtMost(6f)
+                        // Keep the part already under the centre of the viewing area in place.
+                        val focus = Offset((size.width + leftPad - rightPad) / 2, (size.height + topPad - bottomPad - 133f * density) / 2)
+                        val point = toTable(focus)
+                        view = View(focus.x - size.width / 2f - point.x * next, focus.y - size.height / 2f - point.y * next, next)
+                    }
+                    else Tool(Glyph.Plus, "导入照片") { picked = emptyList(); picking = true }
                 }
             }
         }
         },
     )
-    Notice(notice, { notice = null })
-
-    Sheet(stripPicking, { stripPicking = false }, title = "选片装卷", foot = {
-        Btn("制作整卷胶片 · ${stripPicked.size} 格", {
-            val chosen = stripPicked.filter(frames::containsKey)
-            if (chosen.size >= 2) { stripPicking = false; onStrip(chosen) }
-        }, Modifier.weight(1f), BtnKind.Key, enabled = stripPicked.count(frames::containsKey) in 2..FilmStrip.MAX_FRAMES)
-    }) {
-        Txt("选择台上的照片 · 最多 ${FilmStrip.MAX_FRAMES} 格", Type.micro, color = Ink.GlassDim)
-        LazyVerticalGrid(GridCells.Adaptive(88.dp), Modifier.fillMaxWidth().heightIn(max = 320.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            val available = doc.placements.map { it.frameId }.distinct().mapNotNull(frames::get)
-            items(available, key = { it.id }) { frame ->
-                val on = frame.id in stripPicked
-                Box(Modifier.aspectRatio(1f).clickable(enabled = on || stripPicked.size < FilmStrip.MAX_FRAMES) {
-                    stripPicked = if (on) stripPicked - frame.id else stripPicked + frame.id
-                }.border(2.dp, if (on) Ink.Amber else Color.Transparent)) {
-                    FileImage(frame.thumb, Modifier.fillMaxSize().padding(2.dp))
-                }
-            }
+    if (strip != null && preview != null) key(stripSession) {
+        StripControls(strip, frames, recipes, preview, negative, editingRoll, exportingRoll,
+            onDismissEdit = { editingRoll = false }, onDismissExport = { exportingRoll = false },
+            onChange = onStripChange, onExport = onStripExport)
+    }
+    fun placePhotos(chosen: List<Frame>) {
+        if (chosen.isEmpty()) return
+        commit(placed(doc, chosen, centre(), view))
+        fitted = true
+        scope.launch { delay(60); fit() }
+    }
+    if (strip != null) {
+        val digits = rowCountInput
+        val total = strip.frames.size
+        val requested = digits?.toIntOrNull()?.takeIf { it in 1..total }
+        fun useColumns(columns: Int) {
+            rowCountInput = null
+            onStripChange(strip.copy(mode = StripMode.Sleeve, perRow = columns))
+        }
+        Sheet(digits != null, { rowCountInput = null }, title = "每行张数", foot = {
+            Btn("取消", { rowCountInput = null }, Modifier.weight(1f))
+            Btn("应用", { requested?.let(::useColumns) }, Modifier.weight(1f), BtnKind.Key, enabled = requested != null)
+        }) {
+            Txt("本卷共 $total 张，可选择每行 1 至 $total 张，超过后自动换行。", Type.body)
+            Gap(height = 8.dp)
+            TextEntry(digits.orEmpty(), { rowCountInput = it.filter { ch -> ch in '0'..'9' } },
+                "输入每行张数", { requested?.let(::useColumns) }, keyboardType = KeyboardType.Number)
+            Gap(height = 8.dp)
+            Btn("整卷放在一行", { useColumns(total) }, Modifier.fillMaxWidth(), size = BtnSize.Small)
         }
     }
+    val phonePhotos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(FilmStrip.MAX_FRAMES)) { uris ->
+        val mode = importMode
+        importMode = TableImport.Loose
+        if (uris.isNotEmpty()) scope.launch {
+            importing = true
+            try {
+                val result = library.import(uris.take(FilmStrip.MAX_FRAMES))
+                if (mode == TableImport.Strip) {
+                    if (result.added.size >= 2) { picking = false; onStrip(result.added) }
+                    else notice = "整卷至少需要 2 张可读取的照片。"
+                } else {
+                    picking = false
+                    placePhotos(result.added.mapNotNull(library::frame))
+                }
+            } finally { importing = false }
+        }
+    }
+    Notice(notice, { notice = null })
 
-    // ---- choosing photographs from the library
-    Sheet(
-        picking, { picking = false }, title = "放照片到台上",
-        foot = {
-            Btn(if (picked.isEmpty()) "选几张照片" else "放上 ${picked.size} 张", {
-                picking = false
-                val chosen = rolls.flatMap { it.frames }.filter { it.id in picked }
-                commit(placed(doc, chosen, centre(), view))
-                fitted = true
-                scope.launch { delay(60); fit() }
-            }, Modifier.weight(1f), BtnKind.Key, enabled = picked.isNotEmpty())
-        },
-    ) {
-        Txt("观片台上的是片库里的同一张底片：在暗房里改了它，这里跟着变。", Type.micro.copy(lineHeight = 17.6.sp), color = Ink.GlassDim, maxLines = 2)
-        Gap(height = 12.dp)
-        LazyVerticalGrid(
-            GridCells.Adaptive(88.dp), Modifier.fillMaxWidth().heightIn(max = 340.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp), verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            items(rolls.flatMap { it.frames }.sortedByDescending { it.taken }, key = { it.id }) { f ->
-                val on = f.id in picked
-                Box(
-                    Modifier.aspectRatio(1f)
-                        .clickable(remember { MutableInteractionSource() }, indication = null) { picked = if (on) picked - f.id else picked + f.id }
-                        .border(2.dp, if (on) Ink.Amber else Color.Transparent),
-                ) {
-                    FileImage(f.thumb, Modifier.fillMaxSize().padding(if (on) 2.dp else 0.dp))
+    // ---- choose the layout at the point where photos are brought to the table
+    val selectedIds = picked.filter(frames::containsKey)
+    Sheet(picking, { if (!importing) picking = false }, title = "导入观片台", foot = {
+        Btn("散放", {
+            picking = false
+            placePhotos(selectedIds.mapNotNull(frames::get))
+        }, Modifier.weight(1f), size = BtnSize.Small, enabled = selectedIds.isNotEmpty() && !importing)
+        Btn("整卷观片", {
+            picking = false
+            onStrip(selectedIds)
+        }, Modifier.weight(1f), BtnKind.Key, size = BtnSize.Small, enabled = selectedIds.size in 2..FilmStrip.MAX_FRAMES && !importing)
+    }) {
+        if (importing) Txt("正在导入照片…", Type.body)
+        else {
+            Txt("从片库按顺序选片，或从手机导入。整卷支持 2–${FilmStrip.MAX_FRAMES} 张。", Type.micro, color = Ink.GlassDim)
+            Gap(height = 8.dp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Btn("从手机散放", {
+                    importMode = TableImport.Loose
+                    phonePhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }, Modifier.weight(1f), size = BtnSize.Small)
+                Btn("从手机导入整卷", {
+                    importMode = TableImport.Strip
+                    phonePhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }, Modifier.weight(1f), size = BtnSize.Small)
+            }
+            Gap(height = 8.dp)
+            if (frames.isEmpty()) Txt("片库中还没有照片。", Type.micro, color = Ink.GlassDim)
+            else {
+                val order = selectedIds.withIndex().associate { it.value to it.index + 1 }
+                LazyVerticalGrid(GridCells.Adaptive(76.dp), Modifier.fillMaxWidth().heightIn(max = 250.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    items(rolls.flatMap { it.frames }.sortedByDescending { it.taken }, key = { it.id }) { f ->
+                        val number = order[f.id]
+                        Box(Modifier.aspectRatio(1f).semantics { contentDescription = f.name }.clickable {
+                            picked = if (number != null) picked - f.id else picked + f.id
+                        }.border(2.dp, if (number != null) Ink.Amber else Color.Transparent)) {
+                            FileImage(f.thumb, Modifier.fillMaxSize().padding(2.dp))
+                            if (number != null) Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(22.dp)
+                                .clip(RoundedCornerShape(11.dp)).background(Ink.Amber), contentAlignment = Alignment.Center) {
+                                Txt(number.toString(), Type.numMicro, color = Ink.AmberInk)
+                            }
+                        }
+                    }
                 }
             }
         }

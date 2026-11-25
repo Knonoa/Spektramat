@@ -67,7 +67,7 @@
 需要 **Android 8.0+、OpenGL ES 3.0**；当前包含 `arm64-v8a` 与 `x86_64`，不包含 32 位 ARM。
 
 1. 在 [Release 的 Assets](https://github.com/Knonoa/Spektramat/releases/tag/v0.1.0-preview.4) 下载并安装 **`Spektramat-v0.1.0-preview.4.apk`**。
-2. 进入「冲印室」，从相册、文件或其他应用导入照片。支持 JPEG、8/16 位 PNG、WebP、兼容的 TIFF 与 RAW，以及普通 8 位 SDR HEIC／HEIF（Android 9+）和 AVIF（Android 12+，取决于设备解码器）。高位深 HEIF／AVIF 和识别到的 HDR 增益图暂不支持原精度冲印，会提示而不自动降为 8 位。
+2. 进入「冲印室」，从相册、文件或其他应用导入照片。支持 JPEG、8/16 位 PNG、WebP、兼容的 TIFF 与 RAW，以及普通 8 位 SDR HEIC／HEIF（Android 9+）和 AVIF（Android 12+，取决于设备解码器）。带 Adobe XMP 或 ISO 21496-1 增益图的 HDR JPEG 可以导入：工作台使用低分辨率浮点代理，冲印回读原文件重建全尺寸 HDR。普通 JPEG 导出仍为 SDR；需要保留冲印后的浮点数据可选 DNG。高位深或 HDR HEIF／AVIF 暂不支持，会提示而不自动降精度。
 3. 依次调整 **调节 → 胶片 → 质感 → 放大机 → 片边**，点「冲印」选择尺寸和 JPEG（默认）、PNG 或 DNG 格式。
 
 工作台可点「实况」播放兼容 Android Motion Photo 的内嵌视频。导入保留原文件，冲印处理静态封面。iPhone Live Photo 可以冲印收到的 HEIC／JPEG 封面，暂不支持配对独立 MOV 或导出实况。
@@ -124,6 +124,7 @@ macOS / Linux 使用 `./gradlew :app:assembleDebug`；输出 `app/build/outputs/
 | **[SpektraLab](https://github.com/JamesQiu2005/SpektraLab)** | 原生参考实现和产品胶片／相纸资产，保留 [GPL v3](engine/src/main/assets/licenses/SpektraLab/GPL-3.0.txt)。额外黑白配置署名 **Hanze Qiu**。 |
 | **[LibRaw](https://www.libraw.org/)、[libgphoto2](https://github.com/gphoto/libgphoto2)、stb** | RAW 解码（LGPL / CDDL）、Sony PTP 协议参考和图像处理工具。 |
 | **[Little CMS 2.17](https://github.com/mm2/Little-CMS)、[LibTIFF 4.7.0](https://libtiff.gitlab.io/libtiff/)** | 原生 ICC 浮点色彩转换，以及 TIFF 8/16 位整数和 32 位浮点样本读取。DNG 浮点导出不会经过 F16 或 8 位显示缓冲；JPEG／PNG 在最终编码时转换。 |
+| **[libultrahdr](https://github.com/google/libultrahdr)、[libjpeg-turbo](https://github.com/libjpeg-turbo/libjpeg-turbo)** | 读取 JPEG 增益图及元数据，并解码主图与增益图。版本、来源和许可见[依赖记录](engine/src/main/cpp/third_party/hdr/VENDORED.md)。 |
 | **TeX Gyre Heros、DejaVu Sans Mono** | 片边字体，分别使用 GUST Font License 与 DejaVu 字体许可。 |
 
 完整声明见 [licenses](engine/src/main/assets/licenses/)、[fonts](engine/src/main/assets/fonts/)、[stb 许可](engine/src/main/cpp/third_party/STB_LICENSE) 和 [Little CMS / LibTIFF 许可](engine/src/main/assets/licenses/)。再分发时请保留版权与数据署名，并按适用许可证提供源码。

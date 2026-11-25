@@ -3,9 +3,9 @@ package com.spektra.latent.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.util.AtomicFile
 import com.spektra.latent.Journal
 import com.spektra.latent.PrintBackground
-import java.util.UUID
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -19,6 +19,7 @@ import com.spektra.latent.model.Shooting
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
@@ -28,6 +29,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.util.UUID
 import kotlin.math.min
 
 /** One print on order: which frame, with which look, and how far along it is. */
@@ -89,6 +93,7 @@ class PrintDesk internal constructor(context: Context, private val scope: Corout
     private val app = context.applicationContext
     private val gate = Mutex()
     private var nextId = 1L
+    private val previews = File(app.cacheDir, "print-previews")
     private val prefs = app.getSharedPreferences("print-queue", Context.MODE_PRIVATE)
 
     /** Every order that has not been dismissed, oldest first. Read and changed on the main thread. */
@@ -97,6 +102,43 @@ class PrintDesk internal constructor(context: Context, private val scope: Corout
     /** Reattaches a workbench to its outstanding order after navigating back. */
     internal fun workbenchJob(frameId: Long): PrintJob? =
         jobs.firstOrNull { it.strip == null && it.frame.id == frameId && !it.stopped && !it.animation.acknowledged }
+
+    /** Queue-only display proxy for formats the system cannot display. */
+    internal fun outputPreview(job: PrintJob): File = File(previews, "${job.outputKey ?: "${job.id}-${job.frame.id}"}.jpg")
+
+    internal fun sourceThumbnail(job: PrintJob): File? =
+        library.frame(job.frame.id)?.thumb?.takeIf(File::isFile)
+            ?: job.frame.thumb.takeIf(File::isFile)
+
+    private suspend fun cacheDngPreview(job: PrintJob, bitmap: Bitmap?): Boolean {
+        if (job.format != PrintFormat.DNG || bitmap == null) return false
+        return withContext(Dispatchers.IO) {
+            try {
+                previews.mkdirs()
+                val file = AtomicFile(outputPreview(job))
+                val stream = file.startWrite()
+                try {
+                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, stream)) throw IOException("preview encoding failed")
+                    file.finishWrite(stream)
+                } catch (e: Throwable) {
+                    file.failWrite(stream)
+                    throw e
+                }
+                true
+            } catch (e: OutOfMemoryError) {
+                Journal.w(TAG, "unable to cache DNG preview", e)
+                false
+            } catch (e: Exception) {
+                Journal.w(TAG, "unable to cache DNG preview", e)
+                false
+            }
+        }
+    }
+
+    private fun forgetPreviews(removed: List<PrintJob>) {
+        val files = removed.filter { it.state is PrintJob.State.Done && it.format == PrintFormat.DNG }.map(::outputPreview)
+        if (files.isNotEmpty()) scope.launch(Dispatchers.IO) { files.forEach { AtomicFile(it).delete() } }
+    }
 
     init {
         restore()
@@ -204,13 +246,17 @@ class PrintDesk internal constructor(context: Context, private val scope: Corout
     }
 
     internal fun dismiss(job: PrintJob) {
-        jobs.remove(job)
-        if (job.persistent) persist()
+        if (jobs.remove(job)) {
+            forgetPreviews(listOf(job))
+            if (job.persistent) persist()
+        }
     }
 
     fun clearFinished() {
         val activeBatches = jobs.filter { it.active }.mapNotNull { it.batch }.toSet()
-        jobs.removeAll { !it.active && it.batch !in activeBatches }
+        val removed = jobs.filter { !it.active && it.batch !in activeBatches }
+        jobs.removeAll(removed.toSet())
+        forgetPreviews(removed)
         persist()
     }
 
@@ -266,7 +312,11 @@ class PrintDesk internal constructor(context: Context, private val scope: Corout
         val old = jobs.filter { !it.active && !it.animation.awaitingWorkbench && it.batch !in activeBatches }
         val keep = old.takeLast(HISTORY)
         val keepBatches = keep.mapNotNull { it.batch }.toSet()
-        if (old.size > HISTORY) jobs.removeAll(old.dropLast(HISTORY).filter { it.batch !in keepBatches }.toSet())
+        if (old.size > HISTORY) {
+            val removed = old.dropLast(HISTORY).filter { it.batch !in keepBatches }
+            jobs.removeAll(removed.toSet())
+            forgetPreviews(removed)
+        }
         val records = JSONArray()
         for (j in jobs) {
             if (!j.persistent) continue
@@ -340,12 +390,17 @@ class PrintDesk internal constructor(context: Context, private val scope: Corout
             val printed = Printer.print(
                 app, library, job.frame, job.look, job.longEdge, job.format,
                 shouldStop = { job.stopped || library.frame(job.frame.id) == null },
-                checkHighlights = job.checkHighlights, previewEdge = if (job.animation.attached) 640 else 128,
+                checkHighlights = job.checkHighlights, previewEdge = if (job.format == PrintFormat.DNG) 1024 else if (job.animation.attached) 640 else 128,
                 outputKey = job.outputKey,
             ) { job.stage = it }
             // Printer returns only after its storage commit. A stop pressed during
             // publication must not turn that real saved file into a cancellation.
-            job.state = PrintJob.State.Done(printed)
+            withContext(NonCancellable) {
+                val cached = cacheDngPreview(job, printed.preview)
+                job.state = PrintJob.State.Done(if (cached && !job.animation.attached)
+                    Printed(printed.uri, printed.width, printed.height, null, printed.inGallery, printed.highlightReport, printed.location)
+                else printed)
+            }
             Journal.i(TAG, "print ${job.id} saved: ${printed.location}")
         } catch (e: DevelopCancelled) {
             if (!currentCoroutineContext().isActive) {

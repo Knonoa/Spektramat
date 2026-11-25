@@ -19,6 +19,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -48,6 +51,7 @@ import com.spektra.latent.model.Control
 import com.spektra.latent.model.Controls
 import com.spektra.latent.model.DateBack
 import com.spektra.latent.model.EdgeChoices
+import com.spektra.latent.model.Edge
 import com.spektra.latent.model.Finishing
 import com.spektra.latent.model.Format
 import com.spektra.latent.model.Look
@@ -55,6 +59,7 @@ import com.spektra.latent.model.Shooting
 import com.spektra.latent.model.WhitePoint
 import com.spektra.latent.ui.Btn
 import com.spektra.latent.ui.BtnSize
+import com.spektra.latent.ui.BtnKind
 import com.spektra.latent.ui.Chip
 import com.spektra.latent.ui.Chips
 import com.spektra.latent.ui.Ctl
@@ -126,8 +131,8 @@ private fun Scale(
 }
 
 @Composable
-private fun Scale(host: LookHost, c: Control) =
-    Scale(host, c.label, c.get(host.look), c.min, c.max, c.step, c.default, c.format, write = c.set)
+private fun Scale(host: LookHost, c: Control, label: String = c.label) =
+    Scale(host, label, c.get(host.look), c.min, c.max, c.step, c.default, c.format, write = c.set)
 
 @Composable
 private fun Switch(label: String, on: Boolean, onChange: (Boolean) -> Unit, note: String? = null, enabled: Boolean = true) {
@@ -142,9 +147,36 @@ private fun Note(text: String) {
 // ------------------------------------------------------------------ 调节
 
 @Composable
-internal fun TonePanel(host: LookHost) {
-    for (c in Controls.scene) Scale(host, c)
-    FinishPanel(host)
+internal fun DetailGroup(title: String, changed: Boolean = false, initiallyOpen: Boolean = false, content: @Composable () -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(initiallyOpen) }
+    Ctl(title, trailing = {
+        Btn(if (expanded) "收起" else "展开", { expanded = !expanded }, size = BtnSize.Small, kind = BtnKind.Line)
+    }, note = if (changed) "已调整" else null)
+    if (expanded) content()
+}
+
+@Composable
+internal fun TonePanel(host: DarkroomState) {
+    var tool by rememberSaveable { mutableStateOf("exposure") }
+    val basic = listOf("exposure", "contrast", "highlights", "shadows", "temperature", "tint", "saturation")
+    val tone = basic.map { id -> Controls.scene.first { it.id == id } }
+    val more = Controls.scene.filter { it.id !in basic }
+    val control = tone.firstOrNull { it.id == tool } ?: tone.first()
+    Ctl("明暗") {
+        Seg(tone.take(4).map { Opt(it.id, it.label) }, tool, { tool = it }, Modifier.fillMaxWidth(), SegStyle.Workbench, block = true)
+    }
+    Ctl("颜色") {
+        Seg(tone.drop(4).map { Opt(it.id, if (it.id == "tint") "偏色" else it.label) }, tool, { tool = it }, Modifier.fillMaxWidth(), SegStyle.Workbench, block = true)
+    }
+    Scale(host, control, if (control.id == "tint") "偏色" else control.label)
+    val look = host.look
+    DetailGroup("更多调整", more.any { it.get(look) != it.default } || look.vignette != 0f) {
+        for (c in more) Scale(host, c)
+        Scale(host, "暗角", look.vignette, -100f, 100f, 1f, 0f, ::signed) { l, v -> l.copy(vignette = v) }
+    }
+    DetailGroup("曲线", Finishing.curveChanged(look)) { CurveCtl(host) }
+    DetailGroup("混色", Finishing.mixerChanged(look)) { MixerCtl(host) }
+    DetailGroup("色彩分级", Finishing.gradingChanged(look) || look.gradingBalance != 0f || look.gradingBlending != 50f) { GradingCtl(host) }
 }
 
 // ------------------------------------------------------------------ 胶片
@@ -159,10 +191,7 @@ internal fun FilmPanel(host: LookHost, frame: Frame?, recipes: List<Recipe>, onK
     Ctl("型号", value = shortName(FilmEngine.catalog.film(look.film)?.name ?: look.film), valueSet = true, valueStyle = Type.film.copy(fontSize = 12.5.sp)) {
         StockRail(filmStocks(), look.film, { host.set(host.look.withFilm(it)) }, frame = frame, look = look, bleed = bleed, previewToggle = workbench)
     }
-    // how large the frame is on the film: grain and halation are sized by it, and the edge follows it
-    Ctl("片幅", value = "长边 ${Format.of(look.format).longMm.roundToInt()} mm", note = "片幅决定颗粒和光晕的尺度。") {
-        Chips(EdgeChoices.formats.opts(), look.format, { host.set(host.look.copy(format = it)) }, bleed = bleed)
-    }
+    FilmFormatControl(host, bleed)
     if (recipes.isNotEmpty() || onKeep != null) {
         Ctl("配方") {
             Chips(
@@ -172,6 +201,15 @@ internal fun FilmPanel(host: LookHost, frame: Frame?, recipes: List<Recipe>, onK
                 trailing = if (onKeep == null) null else ({ Chip(if (recipes.isEmpty()) "存为配方" else "管理", false, onKeep, icon = Glyph.Plus) }),
             )
         }
+    }
+}
+
+@Composable
+internal fun FilmFormatControl(host: LookHost, bleed: Dp = TRAY_PAD) {
+    val look = host.look
+    Ctl("片幅", value = if (Format.of(look.format) == Format.XPAN) "65 × 24 mm" else "长边 ${Format.of(look.format).longMm.roundToInt()} mm",
+        note = "片幅决定颗粒、光晕和片边规格。XPan 同时将照片裁为 65:24，原片保留。") {
+        Chips(EdgeChoices.formats.opts(), look.format, { host.set(host.look.withFormat(Format.of(it))) }, bleed = bleed)
     }
 }
 
@@ -193,8 +231,10 @@ internal fun PrintPanel(host: LookHost, frame: Frame?) {
             look.paper, { host.set(host.look.copy(scan = false, paper = it)) }, frame = frame, look = look, bleed = TRAY_PAD,
         )
     }
-    for (c in Controls.print) if (c.id != "glare") Scale(host, c)
     WhitePointControl(host)
+    DetailGroup("印相细节", Controls.print.any { it.get(look) != it.default }) {
+        for (c in Controls.print) Scale(host, c, if (c.id == "glare") "相纸眩光" else c.label)
+    }
 }
 
 /**
@@ -223,11 +263,11 @@ private fun WhitePointControl(host: LookHost) {
 
 @Composable
 internal fun TexturePanel(host: LookHost) {
-    val look = host.look
-    for (id in listOf("grain", "halation", "interLayer")) Controls.film.firstOrNull { it.id == id }?.let { Scale(host, it) }
-    // glare happens on the paper: there is none when the film is looked at directly
-    if (!look.scan && FilmEngine.catalog.film(look.film)?.positive != true) {
-        Controls.print.firstOrNull { it.id == "glare" }?.let { Scale(host, it) }
+    for (id in listOf("grain", "halation")) Controls.film.firstOrNull { it.id == id }?.let {
+        Scale(host, it, if (id == "halation") "胶片光晕" else it.label)
+    }
+    Controls.film.firstOrNull { it.id == "interLayer" }?.let { c ->
+        DetailGroup("高级质感", c.get(host.look) != c.default) { Scale(host, c) }
     }
 }
 
@@ -235,113 +275,94 @@ internal fun TexturePanel(host: LookHost) {
 
 /** The film outside the frame and its date back. [shooting] is null before there is a photograph. */
 @Composable
-internal fun EdgePanel(host: LookHost, shooting: Shooting?, bleed: Dp = TRAY_PAD) {
-    EdgeControls(host, shooting, bleed)
-    DatePanel(host, shooting)
-}
-
-@Composable
-private fun EdgeControls(host: LookHost, shooting: Shooting?, bleed: Dp) {
+internal fun EdgePanel(host: LookHost, shooting: Shooting?, bleed: Dp = TRAY_PAD, onFormat: (() -> Unit)? = null) {
     val look = host.look
+    val format = Format.of(look.format)
     val edge = look.edge
-    val format = Format.of(look.format)
-    Switch("片边", edge.on, { host.set(host.look.copy(edge = host.look.edge.copy(on = it))) })
-    if (!edge.on) {
-        Note("画框外的胶片：齿孔、片边字、灰雾和漏光。可选片幅；片门全开时画面铺到齿孔上。")
-        return
-    }
-    // with the gate open the picture is the whole film: nothing beside it to show or to print on
-    val open = edge.open
-    Ctl("片幅", value = if (open) "${format.label} 胶片，全开" else "${format.label} 胶片") {
-        Chips(EdgeChoices.formats.opts(), format.id, { host.set(host.look.copy(format = it)) }, bleed = bleed)
-    }
-    if (!open) Ctl("样式") {
-        Seg(EdgeChoices.views.opts(), edge.view, { host.set(host.look.copy(edge = host.look.edge.copy(view = it))) }, Modifier.fillMaxWidth(), SegStyle.Small, block = true)
-    }
-    Ctl("片门", note = "全开：没有片门，画面铺满整条胶片，齿孔穿过画面。") {
-        Chips(EdgeChoices.gates.opts(), edge.gate, { host.set(host.look.copy(edge = host.look.edge.copy(gate = it))) }, bleed = bleed)
-    }
-    if (!format.roll) Ctl("齿孔") {
-        Seg(EdgeChoices.holes.opts(), edge.holes, { host.set(host.look.copy(edge = host.look.edge.copy(holes = it))) }, Modifier.fillMaxWidth(), SegStyle.Small, block = true)
-    }
-    Scale(host, "帧号", edge.frameNumber.toFloat(), 0f, 99f, 1f, 0f, { if (it < .5f) "自动" else whole(it) }) { l, v ->
-        l.copy(edge = l.edge.copy(frameNumber = v.roundToInt()))
-    }
-    val shot = shooting?.let { s -> DateBack.parseDate(look.date.manual)?.let { s.withDate(it[0], it[1], it[2]) } ?: s }
-    val line = shot?.edgeText ?: ""
-    val can = !open && format.hasDateBack && (shooting == null || line.isNotEmpty())
-    Switch(
-        "印快门与光圈", edge.data, { host.set(host.look.copy(edge = host.look.edge.copy(data = it))) },
-        when {
-            open -> "片门全开时画面铺满整条胶片，旁边没有空的片边可以印。"
-            !format.hasDateBack -> "${format.label} 的宽幅相机没有数据后背。"
-            shooting == null -> "拍下之后，把快门和光圈印在画面旁的片边上。"
-            line.isEmpty() -> "这张照片没有记录快门和光圈。"
-            else -> "把 $line 印在画面旁的片边上。"
-        },
-        enabled = can,
-    )
-    Scale(host, "灰雾", edge.fog, 0f, 400f, 5f, 100f, ::whole) { l, v -> l.copy(edge = l.edge.copy(fog = v)) }
-    Scale(host, "漏光", edge.leaks, 0f, 400f, 5f, 0f, ::whole) { l, v -> l.copy(edge = l.edge.copy(leaks = v)) }
-    Ctl(
-        "机身", value = "#${edge.body}", valueSet = edge.body != 1,
-        note = "片门的形状、帧距和漏光的位置跟着机身走，同一台机身拍出的每一格都一样。",
-    ) {
-        Btn("换一台", { host.set(host.look.copy(edge = host.look.edge.copy(body = (1..9999).random()))) }, size = BtnSize.Small)
-    }
-}
-
-// ------------------------------------------------------------------ 日期
-
-/** The date back: the date exposed onto the negative, as a camera's data back does it. */
-@Composable
-internal fun DatePanel(host: LookHost, shooting: Shooting?) {
-    val context = LocalContext.current
-    val look = host.look
+    val open = edge.on && edge.open
     val back = look.date
-    val format = Format.of(look.format)
-    if (!format.hasDateBack) {
-        Switch("日期后背", false, {}, enabled = false)
-        Note("${format.label} 的宽幅相机没有日期后背。")
-        return
-    }
-    val shot = shooting?.let { s -> DateBack.parseDate(back.manual)?.let { s.withDate(it[0], it[1], it[2]) } ?: s }
-    Switch("日期后背", back.on, { host.set(host.look.copy(date = host.look.date.copy(on = it))) })
-    if (!back.on) {
-        Note("像相机的日期后背那样，把日期曝光在底片上。")
-        return
-    }
+    val shot = shooting?.let { src -> DateBack.parseDate(back.manual)?.let { src.withDate(it[0], it[1], it[2]) } ?: src }
     fun write(change: (DateBack) -> DateBack) = host.set(host.look.copy(date = change(host.look.date)))
-    val open = look.edge.on && look.edge.open
-    val data = back.face == "data"
-    Ctl("字样", value = (shot ?: Shooting.today()).let { if (data) it.dataText.ifEmpty { "没有拍摄数据" } else it.dateText(back.order) }) {
-        Seg(EdgeChoices.faces.opts(), back.face, { v -> write { it.copy(face = v) } }, Modifier.fillMaxWidth(), SegStyle.Small, block = true)
-    }
-    if (!data) Ctl("顺序") {
-        Seg(EdgeChoices.orders.opts(), back.order, { v -> write { it.copy(order = v) } }, Modifier.fillMaxWidth(), SegStyle.Small, block = true)
-    }
-    if (!format.roll && !open) Ctl("位置") {
-        Seg(EdgeChoices.placements.opts(), back.placement, { v -> write { it.copy(placement = v) } }, Modifier.fillMaxWidth(), SegStyle.Small, block = true)
-    }
-    if (format.roll || open || back.placement == "frame") Ctl("角落") {
-        Seg(EdgeChoices.corners.opts(), back.corner, { v -> write { it.copy(corner = v) } }, Modifier.fillMaxWidth(), SegStyle.Small, block = true)
-    }
-    Scale(host, "字号", back.size, 40f, 300f, 5f, 100f, ::whole) { l, v -> l.copy(date = l.date.copy(size = v)) }
-    Scale(host, "亮度", back.brightness, -2f, 8f, .1f, 3.5f, { String.format(Locale.US, "%.1f", it) }) { l, v -> l.copy(date = l.date.copy(brightness = v)) }
-    if (!data) Switch("同时印拍摄数据", back.withData, { v -> write { it.copy(withData = v) } }, "在日期之外，再印快门、光圈、曝光模式、补偿和焦距。")
-    Ctl(
-        "日期", value = shot?.let { "${it.year}.${it.month}.${it.day}" } ?: "拍摄当天", valueSet = back.manual.isNotEmpty(),
-        note = if (back.manual.isNotEmpty()) "手动填写的日期。" else if (shooting == null) "印拍摄当天的日期。" else "照片自己的拍摄日期；可以改成别的。",
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Btn("修改", {
-                val d = shot ?: Shooting.today()
-                DatePickerDialog(context, { _, y, m, day ->
-                    write { it.copy(manual = String.format(Locale.US, "%04d-%02d-%02d", y, m + 1, day)) }
-                }, d.year, d.month - 1, d.day).show()
-            }, size = BtnSize.Small)
-            if (back.manual.isNotEmpty()) Btn("恢复", { write { it.copy(manual = "") } }, size = BtnSize.Small)
+
+    Switch("片边", edge.on, { host.set(host.look.copy(edge = host.look.edge.copy(on = it))) })
+    if (edge.on) {
+        Ctl("片边规格 · ${format.label}", trailing = {
+            if (onFormat != null) Btn("修改片幅", onFormat, size = BtnSize.Small, kind = BtnKind.Line)
+        })
+        if (!open) Ctl("样式") {
+            Seg(EdgeChoices.views.opts(), edge.view, { host.set(host.look.copy(edge = host.look.edge.copy(view = it))) }, Modifier.fillMaxWidth(), SegStyle.Small, block = true)
         }
+        DetailGroup("片边细节", edge.copy(on = false, view = Edge().view, data = false) != Edge()) {
+            Ctl("片门", note = "全开时画面铺满胶片，齿孔穿过画面。") {
+                Chips(EdgeChoices.gates.opts(), edge.gate, { host.set(host.look.copy(edge = host.look.edge.copy(gate = it))) }, bleed = bleed)
+            }
+            if (!format.roll) Ctl("齿孔") {
+                Seg(EdgeChoices.holes.opts(), edge.holes, { host.set(host.look.copy(edge = host.look.edge.copy(holes = it))) }, Modifier.fillMaxWidth(), SegStyle.Small, block = true)
+            }
+            Scale(host, "帧号", edge.frameNumber.toFloat(), 0f, 99f, 1f, 0f, { if (it < .5f) "自动" else whole(it) }) { l, v ->
+                l.copy(edge = l.edge.copy(frameNumber = v.roundToInt()))
+            }
+            Scale(host, "灰雾", edge.fog, 0f, 400f, 5f, 100f, ::whole) { l, v -> l.copy(edge = l.edge.copy(fog = v)) }
+            Scale(host, "漏光", edge.leaks, 0f, 400f, 5f, 0f, ::whole) { l, v -> l.copy(edge = l.edge.copy(leaks = v)) }
+            Ctl("机身", value = "#${edge.body}", valueSet = edge.body != 1, note = "机身决定片门形状、帧距和漏光位置。") {
+                Btn("换一台", { host.set(host.look.copy(edge = host.look.edge.copy(body = (1..9999).random()))) }, size = BtnSize.Small)
+            }
+        }
+    }
+
+    Switch("日期后背", back.on && format.hasDateBack, { enabled -> write { it.copy(on = enabled) } },
+        note = if (format.hasDateBack) null else "${format.label} 的宽幅相机没有日期后背。", enabled = format.hasDateBack)
+    // Keep the stored switches and legacy precedence intact until a user chooses a new mode.
+    val canShort = edge.on && !open && (shot == null || shot.edgeText.isNotEmpty())
+    val canFull = back.on && (shot == null || shot.dataText.isNotEmpty())
+    if (format.hasDateBack && (canShort || canFull || edge.data || back.withData || (back.on && back.face == "data"))) {
+        val dataMode = when {
+            back.on && back.face == "data" -> "only"
+            canFull && back.withData -> "full"
+            canShort && edge.data -> "short"
+            else -> "off"
+        }
+        val choices = listOf(Opt("off", "关闭")) +
+            (if (canShort) listOf(Opt("short", "快门与光圈")) else emptyList()) +
+            (if (canFull) listOf(Opt("full", "日期与数据"), Opt("only", "仅数据")) else emptyList())
+        Ctl("拍摄数据", note = if (choices.size == 1) "当前照片或片门没有可打印的拍摄数据。" else null) {
+            Chips(choices, dataMode, { id ->
+                val l = host.look
+                host.set(l.copy(edge = l.edge.copy(data = id == "short"), date = l.date.copy(
+                    withData = id == "full", face = if (id == "only") "data" else l.date.face.takeUnless { it == "data" } ?: "lcd",
+                )))
+            }, bleed = bleed)
+        }
+    }
+    if (!back.on || !format.hasDateBack) return
+    val data = back.face == "data"
+    if (!data) Ctl("字样", value = (shot ?: Shooting.today()).dateText(back.order).ifEmpty { "无拍摄时间" }) {
+        Seg(EdgeChoices.faces.filter { it.wire != "data" }.opts(), back.face, { v -> write { it.copy(face = v) } }, Modifier.fillMaxWidth(), SegStyle.Small, block = true)
+    }
+    if (!data) Ctl("日期", value = shot?.let { "${it.year}.${it.month}.${it.day}" } ?: "拍摄当天", valueSet = back.manual.isNotEmpty()) {
+        val context = LocalContext.current
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Btn("选择日期", {
+                val today = shot ?: Shooting.today()
+                DatePickerDialog(context, { _, year, month, day ->
+                    write { it.copy(manual = String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, day)) }
+                }, today.year, today.month - 1, today.day).show()
+            }, size = BtnSize.Small)
+            if (back.manual.isNotEmpty()) Btn("恢复拍摄日期", { write { it.copy(manual = "") } }, size = BtnSize.Small)
+        }
+    }
+    DetailGroup("印字细节", back.copy(on = false, face = DateBack().face, withData = false, manual = "") != DateBack()) {
+        if (!data) Ctl("顺序") {
+            Chips(EdgeChoices.orders.opts(), back.order, { v -> write { it.copy(order = v) } }, bleed = bleed, wrap = true)
+        }
+        if (!format.roll && !open) Ctl("位置") {
+            Seg(EdgeChoices.placements.opts(), back.placement, { v -> write { it.copy(placement = v) } }, Modifier.fillMaxWidth(), SegStyle.Small, block = true)
+        }
+        if (format.roll || open || back.placement == "frame") Ctl("角落") {
+            Seg(EdgeChoices.corners.opts(), back.corner, { v -> write { it.copy(corner = v) } }, Modifier.fillMaxWidth(), SegStyle.Small, block = true)
+        }
+        Scale(host, "字号", back.size, 40f, 300f, 5f, 100f, ::whole) { l, v -> l.copy(date = l.date.copy(size = v)) }
+        Scale(host, "亮度", back.brightness, -2f, 8f, .1f, 3.5f, { String.format(Locale.US, "%.1f", it) }) { l, v -> l.copy(date = l.date.copy(brightness = v)) }
     }
 }
 
@@ -349,21 +370,21 @@ internal fun DatePanel(host: LookHost, shooting: Shooting?) {
 
 private fun List<Float>.with(index: Int, value: Float): List<Float> = toMutableList().also { it[index] = value }
 
-/** The print itself is finished, the way a scan is corrected: tone curve, colour mixer, colour grading, vignette. */
-@Composable
-internal fun FinishPanel(host: LookHost) {
-    CurveCtl(host)
-    MixerCtl(host)
-    GradingCtl(host)
-    Scale(host, "暗角", host.look.vignette, -100f, 100f, 1f, 0f, ::signed) { l, v -> l.copy(vignette = v) }
-}
-
 private val CURVES = listOf(Opt("0", "亮度"), Opt("1", "红"), Opt("2", "绿"), Opt("3", "蓝"))
 private val CURVE_INKS = listOf(Color.Unspecified, Color(0xFFE5605F), Color(0xFF58C06B), Color(0xFF5B8DEF))
 
 @Composable
-private fun CurveCtl(host: LookHost) {
-    var channel by remember { mutableIntStateOf(0) }
+private fun CurveCtl(host: DarkroomState) {
+    var channel by rememberSaveable { mutableIntStateOf(0) }
+    val look = host.look
+    val sourceReady = host.original
+    val grade = look.grade(0f).toList()
+    val bins by produceState<Array<IntArray>?>(null, host, sourceReady, look.aspect, look.lensShading, grade) {
+        value = null
+        if (sourceReady == null) return@produceState
+        value = try { host.curveHistogram(look) } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { null }
+    }
     fun points(l: Look) = when (channel) { 0 -> l.curve; 1 -> l.curveR; 2 -> l.curveG; else -> l.curveB }
     fun with(l: Look, p: List<Float>) = when (channel) {
         0 -> l.copy(curve = p)
@@ -374,7 +395,8 @@ private fun CurveCtl(host: LookHost) {
     val current = points(host.look)
     Ctl(
         "曲线",
-        trailing = { if (Finishing.curveChanged(host.look)) Chip("复位", false, { host.set(with(host.look, Finishing.IDENTITY)) }, height = 32.dp) },
+        note = "直方图显示基础调节后的曲线输入在显示范围内的分布。",
+        trailing = { if (current != Finishing.IDENTITY) Chip("复位当前通道", false, { host.set(with(host.look, Finishing.IDENTITY)) }, height = 32.dp) },
     ) {
         Seg(CURVES, channel.toString(), { channel = it.toInt() }, Modifier.fillMaxWidth(), SegStyle.Small, block = true)
         Gap(height = 6.dp)
@@ -383,7 +405,7 @@ private fun CurveCtl(host: LookHost) {
                 .clip(RoundedCornerShape(12.dp)).background(Ink.Well).padding(12.dp),
         ) {
             CurveEditor(
-                current, if (channel == 0) Ink.Accent else CURVE_INKS[channel],
+                current, bins?.get(channel), if (channel == 0) Ink.Accent else CURVE_INKS[channel],
                 { host.change(with(host.look, it)) }, host::commit, Modifier.fillMaxSize(),
             )
         }
@@ -401,7 +423,7 @@ private const val POINT_GAP = .03f
  * points stay at the edges and only move up and down.
  */
 @Composable
-private fun CurveEditor(points: List<Float>, ink: Color, onChange: (List<Float>) -> Unit, onSettled: () -> Unit, modifier: Modifier = Modifier) {
+private fun CurveEditor(points: List<Float>, histogram: IntArray?, ink: Color, onChange: (List<Float>) -> Unit, onSettled: () -> Unit, modifier: Modifier = Modifier) {
     val haptic = LocalHapticFeedback.current
     val now by rememberUpdatedState(points)
     val change by rememberUpdatedState(onChange)
@@ -478,6 +500,17 @@ private fun CurveEditor(points: List<Float>, ink: Color, onChange: (List<Float>)
         val w = size.width
         val h = size.height
         val hair = .7.dp.toPx()
+        if (histogram != null) {
+            val peak = histogram.maxOrNull()?.coerceAtLeast(1) ?: 1
+            val trace = Path().apply {
+                moveTo(0f, h)
+                histogram.forEachIndexed { i, n ->
+                    lineTo(w * i / histogram.lastIndex, h * (1f - .82f * kotlin.math.sqrt(n.toFloat() / peak)))
+                }
+                lineTo(w, h); close()
+            }
+            drawPath(trace, ink.copy(alpha = .24f))
+        }
         for (k in 1..3) {
             drawLine(grid, Offset(w * k / 4f, 0f), Offset(w * k / 4f, h), hair)
             drawLine(grid, Offset(0f, h * k / 4f), Offset(w, h * k / 4f), hair)

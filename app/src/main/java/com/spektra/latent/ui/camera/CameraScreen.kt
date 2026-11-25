@@ -71,6 +71,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -94,6 +95,7 @@ import com.spektra.latent.data.Library
 import com.spektra.latent.data.PrintDesk
 import com.spektra.latent.data.Recipes
 import com.spektra.latent.engine.FilmEngine
+import com.spektra.latent.model.Format
 import com.spektra.latent.model.Aspects
 import com.spektra.latent.model.Look
 import com.spektra.latent.ui.BarSep
@@ -194,11 +196,16 @@ fun CameraScreen(library: Library, prints: PrintDesk, recipes: Recipes, onOpen: 
         }
     }
     LaunchedEffect(allowed) { if (allowed) rig.start(owner, finder) }
+    val xpan = rig.mode == Mode.Photo && rig.look.format == Format.XPAN.id
+    val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    LaunchedEffect(xpan) {
+        context.activity()?.requestedOrientation = if (xpan) ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+            else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    }
 
     DisposableEffect(Unit) {
         val activity = context.activity()
         val before = activity?.requestedOrientation
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // the screen does not turn, but what is shot is stored the way the phone is held
         val held = object : OrientationEventListener(context) {
@@ -278,8 +285,10 @@ fun CameraScreen(library: Library, prints: PrintDesk, recipes: Recipes, onOpen: 
             // as wide as the screen, with the room's light above and below it
             // (beside the sidebar where a wide screen keeps it)
             if (allowed) BoxWithConstraints(Modifier.fillMaxSize().padding(start = shell.insetLeft), contentAlignment = Alignment.Center) {
-                val across = if (maxWidth < maxHeight * .75f) maxWidth else maxHeight * .75f
-                Box(Modifier.size(across, across / .75f)) {
+                val sensorW = if (landscape) 4 else 3
+                val sensorH = if (landscape) 3 else 4
+                val scale = minOf(maxWidth / sensorW, maxHeight / sensorH)
+                Box(Modifier.size(scale * sensorW, scale * sensorH)) {
                         if (rig.direct) {
                             // The GPU draws live camera pixels into this window.
                             AndroidView(
@@ -317,20 +326,17 @@ fun CameraScreen(library: Library, prints: PrintDesk, recipes: Recipes, onOpen: 
                         val aspect = rig.look.aspect
                         val lines = rig.grid && rig.mode == Mode.Photo
                         Canvas(Modifier.fillMaxSize()) {
-                            val k = minOf(size.width / 3f, size.height / 4f)
-                            val cut = Aspects.rect(3000, 4000, if (rig.mode == Mode.Photo) aspect else "")
-                            val w = 3f * k * cut[2] / 3000f
-                            val h = 4f * k * cut[3] / 4000f
+                            val cut = Aspects.rect(sensorW * 1000, sensorH * 1000, if (rig.mode == Mode.Photo) aspect else "")
+                            val w = size.width * cut[2] / (sensorW * 1000f)
+                            val h = size.height * cut[3] / (sensorH * 1000f)
                             val x = (size.width - w) / 2f
                             val y = (size.height - h) / 2f
                             if (rig.mode == Mode.Photo && aspect.isNotEmpty()) {
                                 val shade = Color.Black.copy(alpha = .52f)
-                                val top = (size.height - 4f * k) / 2f
-                                val left = (size.width - 3f * k) / 2f
-                                drawRect(shade, Offset(left, top), Size(3f * k, y - top))
-                                drawRect(shade, Offset(left, y + h), Size(3f * k, top + 4f * k - y - h))
-                                drawRect(shade, Offset(left, y), Size(x - left, h))
-                                drawRect(shade, Offset(x + w, y), Size(left + 3f * k - x - w, h))
+                                drawRect(shade, Offset.Zero, Size(size.width, y))
+                                drawRect(shade, Offset(0f, y + h), Size(size.width, (size.height - y - h).coerceAtLeast(0f)))
+                                drawRect(shade, Offset(0f, y), Size(x, h))
+                                drawRect(shade, Offset(x + w, y), Size((size.width - x - w).coerceAtLeast(0f), h))
                             }
                             corners(Rect(x, y, x + w, y + h))
                             if (lines) {
@@ -385,13 +391,17 @@ fun CameraScreen(library: Library, prints: PrintDesk, recipes: Recipes, onOpen: 
             val film = shortName(FilmEngine.catalog.film(rig.look.film)?.name ?: rig.look.film)
             TopBar(
                 title = "相机",
-                sub = "$film · ${if (rig.mode == Mode.Video) CameraRig.qualityName(rig.quality) else rig.look.aspect.ifEmpty { "4:3" }}",
+                sub = "$film · ${if (rig.mode == Mode.Video) CameraRig.qualityName(rig.quality) else if (xpan) "XPan · 65:24" else rig.look.aspect.ifEmpty { "4:3" }}",
                 actions = {
                     if (facts?.flash == true) IconButton(Glyph.Flash, FLASH[rig.flash.coerceIn(0, 2)], {
                         rig.cycleFlash()
                         overlays?.toast(FLASH[rig.flash.coerceIn(0, 2)])
                     }, on = rig.flash != 0)
                     if (rig.mode == Mode.Photo) IconButton(Glyph.Grid, "构图线", rig::toggleGrid, on = rig.grid)
+                    if (landscape && xpan) IconButton(Glyph.Video, "切换到视频", {
+                        rig.switchMode(Mode.Video)
+                        if (!holds(context, Manifest.permission.RECORD_AUDIO)) askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+                    })
                     BarSep()
                     IconButton(Glyph.Back35, "机背：胶片、片幅、片边、日期", { back = true }, enabled = !rig.recordingBusy)
                 },
@@ -430,7 +440,42 @@ fun CameraScreen(library: Library, prints: PrintDesk, recipes: Recipes, onOpen: 
                 }
             }
 
-            Column(
+            if (landscape && xpan) {
+                val inset = GAP + bottomInset()
+                Column(Modifier.align(Alignment.BottomStart).padding(start = GAP + shell.insetLeft, bottom = inset),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (rig.stops.size > 1) Box(Modifier.glass(30.dp, shadow = false).padding(3.dp)) {
+                        Seg(rig.stops.mapIndexed { i, stop -> Opt(i.toString(), if (stop == rig.stop) magnification(rig.zoom) + "×" else stop.label) },
+                            rig.stops.indexOf(rig.stop).toString(), { rig.pick(rig.stops[it.toInt()]) },
+                            style = SegStyle.Capsule, bare = true, minItem = 40.dp)
+                    }
+                }
+                Column(Modifier.align(Alignment.CenterEnd).padding(end = GAP).widthIn(max = 90.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (rig.canFlip) Orb("换到另一面的镜头", rig::flip) { Icon(Glyph.Flip, tint = Ink.GlassText) }
+                    Shutter("拍照", enabled = rig.status == RigStatus.Running && !rig.shooting && !rig.saving) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        rig.shoot()
+                    }
+                    lastShot?.let { shot ->
+                        Box(Modifier.size(42.dp).border(2.dp, Ink.Paper)
+                            .clickable { onOpen(shot.id) }.semantics { contentDescription = "刚拍的这张，在工作台打开" }) {
+                            FileImage(shot.thumb, Modifier.fillMaxSize().padding(2.dp))
+                        }
+                    }
+                }
+                if (facts != null && dials.isNotEmpty()) {
+                    val open = dial
+                    if (open != null) Column(Modifier.align(Alignment.BottomCenter).widthIn(max = 370.dp).fillMaxWidth()
+                        .padding(bottom = inset).glass(24.dp, shadow = false).padding(horizontal = 18.dp, vertical = 6.dp)) {
+                        DialPanel(open, rig, facts)
+                    }
+                    Box(Modifier.align(Alignment.BottomEnd).padding(end = GAP, bottom = inset).glass(30.dp, shadow = false).padding(3.dp)) {
+                        Seg(dials.map { Opt(it, DIAL_NAMES.getValue(it)) }, open.orEmpty(),
+                            { dial = if (open == it) null else it }, style = SegStyle.Capsule, bare = true, minItem = 34.dp)
+                    }
+                }
+            } else Column(
                 Modifier.align(Alignment.BottomCenter).padding(start = GAP + shell.insetLeft, end = GAP, bottom = GAP + bottomInset()).widthIn(max = 500.dp).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -532,10 +577,19 @@ fun CameraScreen(library: Library, prints: PrintDesk, recipes: Recipes, onOpen: 
             Type.micro.copy(lineHeight = 17.6.sp), color = Ink.GlassDim, maxLines = 4,
         )
         CtlColumn(Modifier.fillMaxWidth()) {
+            if (rig.mode == Mode.Photo) Ctl("135 拍摄片门", note = "选 XPan 后可横握拍宽幅，也可竖握。原片保留，后台成片按片门裁切。") {
+                val gate = when {
+                    xpan -> "xpan"
+                    rig.look.format == Format.F135.id && rig.look.aspect == "3:2" -> "full"
+                    else -> null
+                }
+                Chips(listOf(Opt("full", "135 全格 · 36 × 24"), Opt("xpan", "XPan · 65 × 24")), gate,
+                    { rig.pick135Gate(it == "xpan") }, bleed = 20.dp, wrap = true)
+            }
             FilmPanel(host, lastShot, saved, onKeep = null, bleed = 20.dp)
-            Ctl("画幅", note = "取景里把裁掉的部分压暗，原片完整保留。") {
+            if (!xpan) Ctl("画幅", note = "取景里把裁掉的部分压暗，原片完整保留。") {
                 Chips(
-                    Aspects.all.filter { it.id != "4:3" }.map { Opt(it.id, if (it.id.isEmpty()) "不裁切" else it.id) }, rig.look.aspect,
+                    Aspects.all.filter { it.id != "4:3" && it.id != Aspects.XPAN }.map { Opt(it.id, if (it.id.isEmpty()) "不裁切" else it.id) }, rig.look.aspect,
                     { rig.change(rig.look.copy(aspect = it)) }, bleed = 20.dp,
                 )
             }

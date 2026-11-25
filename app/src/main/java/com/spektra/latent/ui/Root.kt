@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +34,8 @@ import com.spektra.latent.data.Library
 import com.spektra.latent.engine.FilmEngine
 import com.spektra.latent.model.FilmStrip
 import com.spektra.latent.model.StripFrame
+import com.spektra.latent.model.StripProfile
+import com.spektra.latent.model.StripMode
 import com.spektra.latent.model.Look
 import com.spektra.latent.ui.camera.CameraScreen
 import com.spektra.latent.ui.library.LabScreen
@@ -41,6 +44,7 @@ import com.spektra.latent.ui.settings.LaunchPage
 import com.spektra.latent.ui.settings.SettingsScreen
 import com.spektra.latent.ui.settings.UpdateReminder
 import com.spektra.latent.ui.settings.UpdateScreen
+import com.spektra.latent.ui.table.RollViewState
 import com.spektra.latent.ui.table.TableScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -56,7 +60,6 @@ sealed interface Screen {
     data object Library : Screen
     data object Table : Screen
     data object PrintQueue : Screen
-    data object Strip : Screen
     data object Settings : Screen
     data object Updates : Screen
 }
@@ -115,18 +118,24 @@ private fun Places(app: LatentApp, s: Startup.Ready, incoming: List<Uri>, onInco
     // where the photograph on the bench was picked up, when that was not the lab: leaving goes back there
     var cameFrom by remember { mutableStateOf<Screen?>(null) }
 
-    val frameIndex = remember(frames) { frames.associateBy { it.id } }
+    var stripSetup by remember { mutableStateOf<FilmStrip?>(null) }
+    var setupFrom by remember { mutableStateOf<Screen>(Screen.Table) }
     var strip by remember { mutableStateOf<FilmStrip?>(null) }
+    val tableState = rememberSaveableStateHolder()
+    var stripSession by remember { mutableIntStateOf(0) }
+    val rollState = remember(stripSession) { RollViewState() }
     var stripFrom by remember { mutableStateOf<Screen>(Screen.Library) }
     var stripQueue by remember { mutableStateOf(false) }
-    fun editStrip(ids: List<Long>, name: String, from: Screen) {
-        val selected = ids.distinct().mapNotNull(frameIndex::get).sortedWith(compareBy({ it.taken }, { it.id }))
+    fun prepareStrip(ids: List<Long>, name: String, from: Screen) {
+        val selected = ids.distinct().filter { s.library.frame(it) != null }
         if (selected.size !in 2..FilmStrip.MAX_FRAMES) return
-        stripFrom = from
-        stripQueue = false
-        strip = FilmStrip(name.take(40).ifBlank { "我的胶卷" }, selected.map { StripFrame(it.id) },
-            recipe = selected.first().look.asRecipe())
-        screen = Screen.Strip
+        setupFrom = from
+        stripSetup = FilmStrip(name.take(40).ifBlank { "我的胶卷" }, selected.map(::StripFrame),
+            mode = StripMode.Sleeve, perRow = minOf(3, selected.size), profile = StripProfile.Full135)
+    }
+    fun closeStrip() {
+        strip = null
+        screen = stripFrom
     }
 
     // A project can disappear while another page is open. Persist the same
@@ -176,8 +185,8 @@ private fun Places(app: LatentApp, s: Startup.Ready, incoming: List<Uri>, onInco
         val back = cameFrom
         cameFrom = null
         screen = when {
-            screen == Screen.Strip -> stripFrom
-            screen == Screen.PrintQueue && stripQueue -> { stripQueue = false; Screen.Strip }
+            screen == Screen.Table && strip != null -> { strip = null; stripFrom }
+            screen == Screen.PrintQueue && stripQueue -> { stripQueue = false; Screen.Table }
             screen == Screen.Library && back != null -> back
             else -> Screen.Library
         }
@@ -204,7 +213,13 @@ private fun Places(app: LatentApp, s: Startup.Ready, incoming: List<Uri>, onInco
         places = places,
         current = screen,
         live = screen == Screen.Camera,
-        onPlace = { cameFrom = null; stripQueue = false; screen = it },
+        onPlace = {
+            cameFrom = null
+            stripQueue = false
+            stripSetup = null
+            if (it != Screen.Table) strip = null
+            screen = it
+        },
         onSplash = onSplash,
     ) {
         AnimatedContent(
@@ -231,7 +246,7 @@ private fun Places(app: LatentApp, s: Startup.Ready, incoming: List<Uri>, onInco
                     onRemoveBench = ::removeFromBench,
                     project = project,
                     onProject = { project = it },
-                    onStrip = { ids, name -> editStrip(ids, name, Screen.Library) },
+                    onStrip = { ids, name -> prepareStrip(ids, name, Screen.Library) },
                 )
                 Screen.Monitor -> MonitorScreen(
                     monitor = s.monitor,
@@ -239,12 +254,29 @@ private fun Places(app: LatentApp, s: Startup.Ready, incoming: List<Uri>, onInco
                     onProject = { project = it; tab = 1; screen = Screen.Library },
                     onOpen = { toBench(it, from = Screen.Monitor) },
                 )
-                Screen.Table -> TableScreen(
-                    library = s.library,
-                    store = s.table,
-                    onOpen = { toBench(it, from = Screen.Table) },
-                    onStrip = { ids -> editStrip(ids, "观片台胶卷", Screen.Table) },
-                )
+                Screen.Table -> tableState.SaveableStateProvider("light-table") {
+                    val overlays = LocalOverlays.current
+                    TableScreen(
+                        library = s.library,
+                        store = s.table,
+                        recipes = s.recipes,
+                        onOpen = { toBench(it, from = Screen.Table) },
+                        onStrip = { ids -> prepareStrip(ids, "观片台胶卷", Screen.Table) },
+                        strip = strip,
+                        stripSession = stripSession,
+                        rollState = rollState,
+                        onStripChange = { strip = it },
+                        onStripClose = ::closeStrip,
+                        onStripExport = { format ->
+                            strip?.let { draft ->
+                                if (s.prints.orderStrip(draft, format) != null) {
+                                    stripQueue = true
+                                    screen = Screen.PrintQueue
+                                } else overlays?.toast("不能导出", "部分照片已从片库移除")
+                            }
+                        },
+                    )
+                }
                 Screen.Camera -> CameraScreen(
                     library = s.library,
                     prints = s.prints,
@@ -252,18 +284,22 @@ private fun Places(app: LatentApp, s: Startup.Ready, incoming: List<Uri>, onInco
                     onOpen = { toBench(it, from = Screen.Camera) },
                 )
                 Screen.PrintQueue -> PrintQueueScreen(s.prints)
-                Screen.Strip -> strip?.let { draft ->
-                    val overlays = LocalOverlays.current
-                    FilmStripScreen(draft, frameIndex, s.recipes, onChange = { strip = it }, onBack = { screen = stripFrom }) { format ->
-                        if (s.prints.orderStrip(draft, format) != null) {
-                            stripQueue = true
-                            screen = Screen.PrintQueue
-                        } else overlays?.toast("不能导出", "部分照片已从片库移除")
-                    }
-                }
                 Screen.Settings -> SettingsScreen(s.monitor)
                 Screen.Updates -> UpdateScreen(app.updates)
             }
+        }
+        val setup = stripSetup
+        StripSetupSheet(setup, onDismiss = { stripSetup = null }, onChange = { stripSetup = it }) {
+            val draft = stripSetup ?: return@StripSetupSheet
+            val selected = draft.frames.filter { s.library.frame(it.id) != null }
+            if (selected.size >= 2) {
+                stripFrom = setupFrom
+                stripQueue = false
+                strip = draft.copy(frames = selected, perRow = minOf(draft.perRow, selected.size))
+                stripSession++
+                stripSetup = null
+                screen = Screen.Table
+            } else stripSetup = null
         }
         ImportNotices(s.library)
         UpdateReminder(app.updates) { screen = Screen.Updates }

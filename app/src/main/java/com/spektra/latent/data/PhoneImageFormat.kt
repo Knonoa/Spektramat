@@ -6,7 +6,7 @@ import java.io.RandomAccessFile
 
 /** Check actual sample declarations before handing an ISO still to the 8-bit Android decoder. */
 internal object PhoneImageFormat {
-    enum class Kind { Native, Platform8, Jpeg, Heif, Avif, Unknown }
+    enum class Kind { Native, Platform8, Jpeg, HdrJpeg, Heif, Avif, Unknown }
     private val heifBrands = setOf("heic", "heix", "heim", "heis", "mif1")
     private val avifBrands = setOf("avif", "avis")
     internal const val PRECISION_ERROR = "暂不支持这张高位深或 HDR 照片的原精度冲印（不会自动降为 8 位）"
@@ -106,14 +106,17 @@ internal object PhoneImageFormat {
         }
     }
 
-    fun requireJpegSdr(file: File) {
+    /** Classify JPEG without using the file name or treating arbitrary MPF images as HDR. */
+    fun jpegKind(file: File): Kind {
+        var hdr = false
         jpegMetadata(file) { marker, data ->
             if ((marker == 0xe1 && data.startsWithAscii(XMP_HEADER) &&
                         "http://ns.adobe.com/hdr-gain-map/1.0/" in data.toString(Charsets.UTF_8)) ||
-                (marker == 0xe2 && data.startsWithAscii("urn:iso:std:iso:ts:21496:-1\u0000"))) rejectPrecision()
+                (marker == 0xe2 && data.startsWithAscii("urn:iso:std:iso:ts:21496:-1\u0000"))) hdr = true
             if (marker in 0xc0..0xcf && marker !in setOf(0xc4, 0xc8, 0xcc) &&
                 data.isNotEmpty() && (data[0].toInt() and 255) > 8) rejectPrecision()
         }
+        return if (hdr) Kind.HdrJpeg else Kind.Jpeg
     }
 
     private fun jpegMetadata(file: File, inspect: (Int, ByteArray) -> Unit) {

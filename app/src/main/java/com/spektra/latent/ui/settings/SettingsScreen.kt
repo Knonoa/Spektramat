@@ -121,8 +121,8 @@ fun SettingsScreen(monitor: Monitor) {
 
                 Section("冲印")
                 Card {
-                    Line("高光警告", "在工作台的精确校样上标记接近白位和超白的区域。只检查，不改变照片。") {
-                        Toggle(warning, { warning = it; appearance.edit().putBoolean(HIGHLIGHT_PREF, it).apply() }, "高光警告")
+                    Line("冲印时检查高光", "在冲印队列中记录成片接近白位和超白的区域比例。检查不会改变照片。") {
+                        Toggle(warning, { warning = it; appearance.edit().putBoolean(HIGHLIGHT_PREF, it).apply() }, "冲印时检查高光")
                     }
                     Line("默认导出长边", "单位是像素。比原片大的时候按原片的尺寸出。") {
                         Seg(listOf(0, 2048, 3072, 4096).map { Opt(it.toString(), if (it == 0) "原尺寸" else it.toString()) }, edge.toString(), {

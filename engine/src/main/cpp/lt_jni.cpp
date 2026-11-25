@@ -25,6 +25,7 @@
 #include "creative_effects.hpp"
 #include "color_spaces.hpp"
 #include "engine_image.hpp"
+#include "hdr_jpeg.hpp"
 #include "lt_fast.hpp"
 #include "lt_tables.hpp"
 #include "lt_video.hpp"
@@ -321,6 +322,39 @@ NATIVE(jintArray, probe)(JNIEnv* env, jobject, jstring jpath) {
     jintArray out = env->NewIntArray(2);
     env->SetIntArrayRegion(out, 0, 2, v);
     return out;
+}
+
+NATIVE(jintArray, probeHdrJpeg)(JNIEnv* env, jobject, jstring jpath) {
+    std::string error;
+    int w = 0, h = 0;
+    try {
+        if (!spk::android_io::hdr_jpeg_probe(str(env, jpath), w, h, error)) {
+            throw_io(env, error);
+            return nullptr;
+        }
+    } catch (const std::exception& e) {
+        throw_io(env, e.what());
+        return nullptr;
+    }
+    const jint size[] = {w, h};
+    jintArray out = env->NewIntArray(2);
+    if (out) env->SetIntArrayRegion(out, 0, 2, size);
+    return out;
+}
+
+NATIVE(jlong, decodeHdrJpeg)(JNIEnv* env, jobject, jstring jpath, jint maxEdge) {
+    try {
+        auto img = std::make_shared<LinearImage>();
+        std::string error;
+        if (spk::android_io::hdr_jpeg_decode(str(env, jpath), maxEdge, *img, error)) {
+            LOGI("decoded %dx%d via %s", img->width, img->height, img->developer);
+            return publish(std::move(img));
+        }
+        throw_io(env, error);
+    } catch (const std::exception& e) {
+        throw_io(env, e.what());
+    }
+    return 0;
 }
 
 NATIVE(jlong, decodeFile)(JNIEnv* env, jobject, jstring jpath, jint maxEdge, jboolean lensShading) {

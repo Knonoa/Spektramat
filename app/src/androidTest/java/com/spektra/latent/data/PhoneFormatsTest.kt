@@ -50,10 +50,56 @@ class PhoneFormatsTest {
 
     @Test fun highBitDepthAndGainMapAreNotSilentlyDecodedAsSdr() {
         assumeTrue(Build.VERSION.SDK_INT >= 31)
-        for (asset in listOf("10bit.heic", "10bit.avif", "hdr-marker.jpg")) fixture(asset) { file ->
+        for (asset in listOf("10bit.heic", "10bit.avif")) fixture(asset) { file ->
             val error = assertThrows(IOException::class.java) { Decoder.probe(file) }
             assertEquals(asset, PhoneImageFormat.PRECISION_ERROR, error.message)
             assertThrows(IOException::class.java) { Decoder.decode(file, 0).close() }
+        }
+    }
+
+    @Test fun markerWithoutGainMapNeverFallsBackToSdr() = fixture("hdr-marker.jpg") { file ->
+        assertEquals(PhoneImageFormat.Kind.HdrJpeg, PhoneImageFormat.jpegKind(file))
+        for (e in listOf(
+            assertThrows(IOException::class.java) { Decoder.probe(file) },
+            assertThrows(IOException::class.java) { Decoder.decode(file, 0).close() },
+        )) assertTrue(e.message.orEmpty(), e.message.orEmpty().contains("未降为 SDR"))
+    }
+
+    @Test fun adobeGainMapPreservesShadowsHighlightsAndOrientationAtBothSizes() =
+        fixture("ultra-hdr-adobe.jpg") { file ->
+            assertArrayEquals(intArrayOf(64, 128), Decoder.probe(file))
+            for (edge in intArrayOf(0, 64)) Decoder.decode(file, edge).use { img ->
+                val step = if (edge == 0) 1 else 2
+                assertEquals(64 / step, img.width)
+                assertEquals(128 / step, img.height)
+                val samples = img.pixels().asFloatBuffer()
+                fun pixel(y: Int) = samples[((y / step) * img.width + img.width / 2) * 3]
+                assertEquals(-0.0625f, pixel(16), 0.005f)
+                assertEquals(0.80094f, pixel(48), 0.015f)
+                assertTrue(pixel(80) > 3.60f)
+                assertTrue(pixel(112) > 3.15f)
+                assertTrue("adjacent superwhite patches remain distinct", pixel(80) - pixel(112) > 0.3f)
+            }
+        }
+
+    @Test fun isoGainMapAppliesIndependentRgbGainsWhileSdrStillUsesNormalDecoder() {
+        fixture("ultra-hdr-iso.jpg") { file ->
+            assertArrayEquals(intArrayOf(128, 64), Decoder.probe(file))
+            Decoder.decode(file, 0).use { img ->
+                val samples = img.pixels().asFloatBuffer()
+                val i = (32 * img.width + 112) * 3
+                val base = 0.83077f
+                assertEquals(base * 4 - .0625f, samples[i], .04f)
+                assertEquals(base * 2 - .0625f, samples[i + 1], .04f)
+                assertEquals(base - .0625f, samples[i + 2], .04f)
+            }
+        }
+        fixture("ultra-hdr-sdr-control.jpg") { file ->
+            assertEquals(PhoneImageFormat.Kind.Jpeg, PhoneImageFormat.jpegKind(file))
+            Decoder.decode(file, 0).use { img ->
+                val samples = img.pixels().asFloatBuffer()
+                assertEquals(0.83077f, samples[(32 * img.width + 112) * 3], .015f)
+            }
         }
     }
 
@@ -68,7 +114,25 @@ class PhoneFormatsTest {
                 assertEquals("yes", retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO))
                 assertNotNull(retriever.getFrameAtTime(300_000L)?.also { it.recycle() })
             } finally { retriever.release() }
-            Decoder.decode(file, 0).use { assertEquals(64, it.width); assertEquals(32, it.height) }
+            if (asset == "motion.heic") {
+                // This fixture's coded image is 64×64 with a 64×32 clean aperture.
+                // Older Android decoders can ignore the aperture in both still and motion HEIC.
+                fixture("sdr.heic") { still ->
+                    assertArrayEquals(still.readBytes(), bytes.copyOfRange(0, clip.offset.toInt() - 8))
+                    assertArrayEquals(asset, Decoder.probe(still), Decoder.probe(file))
+                    for (edge in listOf(0, 16)) Decoder.decode(still, edge).use { expected ->
+                        Decoder.decode(file, edge).use { cover ->
+                            assertEquals(asset, expected.width, cover.width)
+                            assertEquals(asset, expected.height, cover.height)
+                            assertEquals(asset, expected.pixels().asFloatBuffer(), cover.pixels().asFloatBuffer())
+                        }
+                    }
+                }
+            } else {
+                assertArrayEquals(asset, intArrayOf(64, 32), Decoder.probe(file))
+                Decoder.decode(file, 0).use { assertEquals(asset, 64, it.width); assertEquals(asset, 32, it.height) }
+                Decoder.decode(file, 16).use { assertEquals(asset, 16, it.width); assertEquals(asset, 8, it.height) }
+            }
             assertArrayEquals(bytes, file.readBytes())
         }
         fixture("sdr.heic") { assertNull(MotionPhoto.read(it)) }

@@ -15,6 +15,8 @@ internal object Native {
 
     external fun isRaw(path: String): Boolean
     external fun probe(path: String): IntArray?
+    external fun probeHdrJpeg(path: String): IntArray
+    external fun decodeHdrJpeg(path: String, maxEdge: Int): Long
     external fun decodeFile(path: String, maxEdge: Int, lensShading: Boolean): Long
     external fun fromBitmap(bitmap: Bitmap): Long
     external fun newFloatImage(width: Int, height: Int): Long

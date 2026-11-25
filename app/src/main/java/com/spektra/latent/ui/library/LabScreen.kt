@@ -16,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -55,10 +57,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -76,7 +80,7 @@ import com.spektra.latent.data.Recipes
 import com.spektra.latent.data.Roll
 import com.spektra.latent.tether.Monitor
 import com.spektra.latent.model.FilmStrip
-import com.spektra.latent.ui.Chip
+import com.spektra.latent.model.Look
 import com.spektra.latent.ui.Btn
 import com.spektra.latent.ui.BtnKind
 import com.spektra.latent.ui.BtnSize
@@ -495,8 +499,10 @@ internal fun NewProject(visible: Boolean, onDismiss: () -> Unit, name: String, o
     }
 }
 
-/** The photographs of one project. Tap one to work on it; hold one, or use the capsule at the top right, to choose several. */
-@OptIn(ExperimentalFoundationApi::class)
+private data class RecipeBatch(val projectId: Long, val ids: List<Long>, val name: String?, val look: Look)
+
+/** Hold a photo or use the top right action to enter selection mode. */
+
 @Composable
 private fun ProjectPhotos(
     library: Library, recipes: Recipes, prints: PrintDesk, projectId: Long?,
@@ -509,30 +515,53 @@ private fun ProjectPhotos(
     val scope = rememberCoroutineScope()
     val overlays = LocalOverlays.current
     val saved by recipes.all.collectAsStateWithLifecycle()
-    var onlyPicked by remember(projectId) { mutableStateOf(false) }
-    var delivery by remember(projectId) { mutableStateOf(false) }
     var contact by remember(projectId) { mutableStateOf<ContactSheet.Result?>(null) }
     var contactProgress by remember(projectId) { mutableStateOf<Pair<Int, Int>?>(null) }
-    val picked = roll?.frames.orEmpty().filter { it.picked }
-    var selecting by remember { mutableStateOf(false) }
-    var selection by remember { mutableStateOf(setOf<Long>()) }
+    var selecting by remember(projectId) { mutableStateOf(false) }
+    var selection by remember(projectId) { mutableStateOf(emptyList<Long>()) }
     var grouping by remember { mutableStateOf(false) }
-    var applying by remember { mutableStateOf(false) }
     var printing by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
+    var showRecipes by remember(projectId) { mutableStateOf(false) }
+    var selectedRecipeId by remember(projectId) { mutableStateOf<Long?>(null) }
+    val selectedRecipe = saved.firstOrNull { it.id == selectedRecipeId }
+    fun select(ids: List<Long>) {
+        if (ids.isEmpty()) {
+            showRecipes = false
+            selectedRecipeId = null
+        }
+        selection = ids
+    }
     fun leave() {
         selecting = false
-        selection = emptySet()
+        select(emptyList())
     }
-    fun chosen() = roll?.frames.orEmpty().filter { it.id in selection }
-    BackHandler { if (selecting) leave() else onBack() }
+    val selectedById = roll?.frames.orEmpty().associateBy { it.id }
+    val selected = selection.mapNotNull(selectedById::get)
+    val plateNumbers = selected.mapIndexed { index, frame -> frame.id to index + 1 }.toMap()
+    fun chosen() = selected
+    var pendingRecipe by remember(projectId) { mutableStateOf<RecipeBatch?>(null) }
+    var recipeSource by remember(projectId) { mutableStateOf<Frame?>(null) }
+    var recipeName by remember(projectId) { mutableStateOf("") }
+    var savingRecipe by remember(projectId) { mutableStateOf(false) }
+    var applyingRecipe by remember(projectId) { mutableStateOf(false) }
+    fun askApply(name: String?, look: Look) {
+        val id = roll?.id ?: return
+        if (selected.isEmpty() || applyingRecipe) return
+        pendingRecipe = RecipeBatch(id, selected.map { it.id }, name, look)
+    }
+    BackHandler {
+        if (showRecipes) showRecipes = false
+        else if (selecting) leave()
+        else onBack()
+    }
 
     GlassPage(
         behind = {
             Box(Modifier.fillMaxSize().background(Ink.Bg))
-            val frames = roll?.frames.orEmpty().filter { !onlyPicked || it.picked }.sortedByDescending { it.taken }
+            val frames = roll?.frames.orEmpty().sortedByDescending { it.taken }
             LazyVerticalGrid(
                 GridCells.Adaptive(108.dp), Modifier.fillMaxSize().padding(start = shell.insetLeft + leftInset(), end = rightInset()),
                 contentPadding = PaddingValues(top = topInset(), bottom = (if (selecting) 96.dp else 28.dp) + bottomInset()),
@@ -543,38 +572,36 @@ private fun ProjectPhotos(
                         IconButton(Glyph.Back, "返回项目", onBack)
                         Column {
                             Txt(roll?.name ?: "项目", Type.h1)
-                            Txt("${roll?.frames.orEmpty().size} 张 · 入选 ${picked.size} 张", Type.numSmall)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Chip("全部", !onlyPicked, { onlyPicked = false; leave() })
-                                Chip("入选", onlyPicked, { onlyPicked = true; leave() })
+                            Txt("${frames.size} 张", Type.numSmall)
+                            if (frames.isNotEmpty() && selecting) {
+                                val allVisible = frames.all { it.id in selection }
+                                Btn(if (allVisible) "取消全选" else "全选当前 ${frames.size} 张", {
+                                    val ids = frames.map { it.id }
+                                    select(if (allVisible) selection - ids.toSet() else (selection + ids).distinct())
+                                }, size = BtnSize.Small)
                             }
                         }
                     }
                 }
                 if (frames.isEmpty()) item(key = "none", span = { GridItemSpan(maxLineSpan) }) {
                     Txt(
-                        if (onlyPicked) "还没有入选照片。长按选片，或在联机校样中标记入选。" else "这个项目还是空的。到「全部」里选几张照片，归入这个项目。", Type.body.copy(lineHeight = 25.sp),
+                        "这个项目还是空的。到「全部」里选几张照片，归入这个项目。", Type.body.copy(lineHeight = 25.sp),
                         Modifier.padding(horizontal = 16.dp, vertical = 26.dp).widthIn(max = 336.dp), color = Ink.Dim, maxLines = 3,
                     )
                 }
                 items(frames, key = { it.id }) { f ->
                     Tile(
-                        selecting, f.id in selection, f.raw,
+                        selecting, f.id in selection, f.raw, edited = f.revision > Frame.INITIAL_REVISION, orderNumber = plateNumbers[f.id],
                         onClick = {
                             if (!selecting) onOpen(f.id)
-                            else selection = if (f.id in selection) selection - f.id else selection + f.id
+                            else select(if (f.id in selection) selection - f.id else selection + f.id)
                         },
                         onHold = {
                             selecting = true
-                            selection = selection + f.id
+                            if (f.id !in selection) select(selection + f.id)
                         },
                     ) {
-                        Box(Modifier.fillMaxSize()) {
-                            FileImage(f.thumb, Modifier.fillMaxSize())
-                            if (f.picked) Box(Modifier.align(Alignment.TopStart).background(Ink.Bg).padding(3.dp)) {
-                                Icon(Glyph.Check, tint = Ink.Accent, size = 16.dp)
-                            }
-                        }
+                        FileImage(f.thumb, Modifier.fillMaxSize())
                     }
                 }
             }
@@ -584,9 +611,8 @@ private fun ProjectPhotos(
             TopBar(
                 tabs = tabs,
                 actions = if (roll?.frames.isNullOrEmpty() && !selecting) null else ({
-                    if (!selecting && picked.isNotEmpty()) Btn("交付", { delivery = true }, kind = BtnKind.Key, size = BtnSize.Bar, icon = Glyph.Share)
-                    if (selecting && selection.size >= 2) {
-                        IconButton(Glyph.Film, "制作整卷胶片", {
+                    if (selected.size >= 2) {
+                        IconButton(Glyph.Film, "到观片台查看", {
                             val ids = chosen().map { it.id }
                             if (ids.size > FilmStrip.MAX_FRAMES) overlays?.toast("胶卷最多 ${FilmStrip.MAX_FRAMES} 格")
                             else if (ids.size >= 2) onStrip(ids, roll?.name.orEmpty())
@@ -597,18 +623,70 @@ private fun ProjectPhotos(
             )
             SelectionTray(selecting, selection.size) {
                 val any = selection.isNotEmpty()
-                val mark = chosen().any { !it.picked }
-                IconButton(Glyph.Check, if (mark) "标记入选" else "取消入选", {
-                    val ids = selection
-                    leave()
-                    scope.launch { library.setPicked(ids, mark) }
-                    overlays?.toast(if (mark) "已标记入选" else "已取消入选", "${ids.size} 张")
-                }, enabled = any)
                 IconButton(Glyph.Folder, "归入项目", { grouping = true }, enabled = any)
-                IconButton(Glyph.Recipe, "套用配方", { applying = true }, enabled = any)
                 IconButton(Glyph.Trash, "删除", { deleting = true }, enabled = any, tint = Ink.Rec)
-                Btn("冲印", { printing = true }, kind = BtnKind.Key, size = BtnSize.Small, enabled = any)
+                Btn("冲印", { contact = null; printing = true }, kind = BtnKind.Key, size = BtnSize.Small, enabled = any)
             }
+            if (selected.isNotEmpty() && !showRecipes) {
+                IconButton(
+                    Glyph.Recipe, "展开配方", { showRecipes = true },
+                    Modifier.align(Alignment.TopEnd).padding(top = topInset() + 4.dp, end = rightInset() + 4.dp)
+                        .glass(30.dp, tone = GlassTone.Strong),
+                    tint = Ink.Accent, size = 48.dp,
+                )
+            }
+            if (selected.isNotEmpty() && showRecipes) {
+                // Consume the outside tap so it closes the bubble without changing the selection underneath.
+                Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { showRecipes = false } })
+                BoxWithConstraints(
+                    Modifier.align(Alignment.TopEnd)
+                        .padding(top = topInset() + 4.dp, bottom = bottomInset() + 4.dp, end = GAP + rightInset(), start = GAP + shell.insetLeft + leftInset())
+                        .widthIn(max = 250.dp).glass(16.dp, tone = GlassTone.Strong)
+                        .pointerInput(Unit) { detectTapGestures {} },
+                ) {
+                    val listHeight = (maxHeight - 144.dp).coerceIn(48.dp, 240.dp)
+                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 7.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Txt("配方 · 已选 ${selected.size} 张", Type.label, Modifier.weight(1f), color = Ink.GlassText)
+                            IconButton(Glyph.Close, "收起配方", { showRecipes = false })
+                        }
+                        if (saved.isEmpty()) {
+                            Txt("还没有保存的配方", Type.micro, color = Ink.GlassDim)
+                        } else {
+                            Column(Modifier.fillMaxWidth()) {
+                                for (r in saved) {
+                                    val active = r.id == selectedRecipe?.id
+                                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp))
+                                        .background(if (active) Ink.Accent.copy(alpha = .15f) else Color.Transparent)
+                                        .clickable(enabled = !applyingRecipe) { selectedRecipeId = r.id }
+                                        .semantics { this.selected = active }
+                                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Icon(if (active) Glyph.Check else Glyph.Recipe, tint = if (active) Ink.Accent else Ink.GlassDim, size = 16.dp)
+                                        Column(Modifier.weight(1f)) {
+                                            Txt(r.name, Type.body, color = Ink.GlassText, maxLines = 1)
+                                            Txt(recipeLine(r.look), Type.micro, color = Ink.GlassDim, maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Btn("套用", {
+                            selectedRecipe?.let { askApply(it.name, it.look) }
+                        }, Modifier.fillMaxWidth().padding(top = 6.dp), kind = BtnKind.Key, size = BtnSize.Small,
+                            enabled = selectedRecipe != null && !applyingRecipe)
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Btn("增加配方", {
+                                recipeName = ""
+                                recipeSource = selected.first()
+                            }, Modifier.weight(1f), size = BtnSize.Small, enabled = !applyingRecipe)
+                            Btn("复位", { askApply(null, Look().asRecipe()) }, Modifier.weight(1f), kind = BtnKind.Line,
+                                size = BtnSize.Small, enabled = !applyingRecipe)
+                        }
+                    }
+                }
+            }
+
         },
     )
 
@@ -637,20 +715,56 @@ private fun ProjectPhotos(
             overlays?.toast("已归入项目", "$label · ${ids.size} 张")
         }
     }
-    // ---- one recipe on everything that is selected
-    Sheet(applying, { applying = false }, title = "给这 ${selection.size} 张套用配方") {
-        Txt("配方包含胶片、质感、放大机、片边、日期及曲线等设置；每张照片的曝光、白平衡等基础校正单独保留。配方在「胶片」中管理。", Type.micro.copy(lineHeight = 17.6.sp), color = Ink.GlassDim, maxLines = 4)
-        Gap(height = 8.dp)
-        if (saved.isEmpty()) Txt("还没有配方。", Type.label, Modifier.padding(vertical = 14.dp), color = Ink.Faint)
-        CtlColumn(Modifier.fillMaxWidth()) {
-            for (r in saved) SheetRow(Glyph.Recipe, r.name, recipeLine(r.look)) {
-                val frames = chosen()
-                applying = false
-                leave()
-                scope.launch { for (f in frames) library.saveLook(f.id, f.look.withRecipe(r.look)) }
-                overlays?.toast("已套用配方", "${r.name} · ${frames.size} 张")
-            }
+    val operation = pendingRecipe
+    val reset = operation?.name == null
+    Sheet(operation != null, { if (!applyingRecipe) pendingRecipe = null },
+        title = if (reset) "复位选中照片的风格？" else "套用配方「${operation?.name}」？",
+        foot = {
+            Btn("取消", { pendingRecipe = null }, Modifier.weight(1f), enabled = !applyingRecipe)
+            Btn(if (applyingRecipe) "处理中…" else "确认${if (reset) "复位" else "套用"}", {
+                val batch = pendingRecipe ?: return@Btn
+                applyingRecipe = true
+                scope.launch {
+                    try {
+                        val count = library.applyRecipe(batch.projectId, batch.ids, batch.look)
+                        pendingRecipe = null
+                        if (count > 0) overlays?.toast(if (batch.name == null) "已复位风格" else "已套用配方",
+                            listOfNotNull(batch.name, "$count 张 · 缩略图在后台更新").joinToString(" · "))
+                        else overlays?.toast("没有可更新的照片")
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) { overlays?.toast("操作未完成", e.message ?: "请重试") }
+                    finally { applyingRecipe = false }
+                }
+            }, Modifier.weight(1f), if (reset) BtnKind.Danger else BtnKind.Key, enabled = operation != null && !applyingRecipe)
+        },
+    ) {
+        Txt("将${if (reset) "恢复" else "替换"}已选 ${operation?.ids?.size ?: 0} 张照片的胶片、曲线、片边等风格设置。保留每张照片的曝光、白平衡、裁切和叠加构图。", Type.body)
+    }
+    val source = recipeSource
+    val cleanName = recipeName.trim()
+    fun saveRecipe() {
+        val picture = recipeSource ?: return
+        if (cleanName.isEmpty() || savingRecipe) return
+        savingRecipe = true
+        scope.launch {
+            try {
+                val newRecipe = recipes.save(cleanName, picture.look, replace = false)
+                recipeSource = null
+                selectedRecipeId = newRecipe.id
+                overlays?.toast("已增加配方", newRecipe.name)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { overlays?.toast("配方没有保存", e.message ?: "请重试") }
+            finally { savingRecipe = false }
         }
+    }
+    Sheet(source != null, { if (!savingRecipe) recipeSource = null }, title = "增加配方", foot = {
+        Btn("取消", { recipeSource = null }, Modifier.weight(1f), enabled = !savingRecipe)
+        Btn(if (savingRecipe) "保存中…" else "保存配方", ::saveRecipe, Modifier.weight(1f), BtnKind.Key,
+            enabled = cleanName.isNotEmpty() && !savingRecipe)
+    }) {
+        Txt("从第一张选中的照片「${source?.name.orEmpty()}」保存风格。保存后可在配方气泡中选择并套用。", Type.body)
+        Gap(height = 10.dp)
+        TextEntry(recipeName, { if (!savingRecipe) recipeName = it }, "配方名称", ::saveRecipe)
     }
     // ---- printing everything that is selected, each with its own settings
     var edge by remember { mutableStateOf(0) }
@@ -672,25 +786,10 @@ private fun ProjectPhotos(
                 Seg(listOf(Opt("2048", "2048"), Opt("3072", "3072"), Opt("4096", "4096"), Opt("0", "原尺寸")), edge.toString(), { edge = it.toInt() }, Modifier.fillMaxWidth(), block = true)
             }
             Ctl("文件") { PrintFormatPicker(format) { format = it } }
-        }
-    }
-    Sheet(delivery, { delivery = false }, title = "交付 · ${picked.size} 张入选", foot = {
-        Btn("排进冲印队列", {
-            prints.orderBatch(picked, edge, format, batch = java.util.UUID.randomUUID().toString())
-            delivery = false
-            overlays?.toast("已加入冲印队列", "完成后可在队列里分享这一批。")
-        }, Modifier.weight(1f), BtnKind.Key, enabled = picked.isNotEmpty())
-    }) {
-        CtlColumn(Modifier.fillMaxWidth()) {
-            Ctl("按各自的设置冲印", note = "逐张读取原片。完成后可从冲印队列分享整批成片。") {
-                Seg(listOf(Opt("2048", "2048"), Opt("3072", "3072"), Opt("4096", "4096"), Opt("0", "原尺寸")),
-                    edge.toString(), { edge = it.toInt() }, Modifier.fillMaxWidth(), block = true)
-                PrintFormatPicker(format) { format = it }
-            }
-            Ctl("接触印样", note = "按片号排列入选照片，原片渲染，每页最多 24 张，导出编号 JPEG。") {
+            Ctl("接触印样", note = "按片号排列所选照片，原片渲染，每页最多 24 张，导出编号 JPEG。") {
                 val progress = contactProgress
                 Btn(progress?.let { "正在排版 ${it.first}/${it.second}" } ?: "生成接触印样", {
-                    val frames = picked.toList()
+                    val frames = chosen()
                     val title = roll?.name.orEmpty()
                     contactProgress = 0 to frames.size
                     contact = null
@@ -701,7 +800,7 @@ private fun ProjectPhotos(
                             }
                         } finally { contactProgress = null }
                     }
-                }, Modifier.fillMaxWidth(), BtnKind.Line, enabled = picked.isNotEmpty() && progress == null)
+                }, Modifier.fillMaxWidth(), BtnKind.Line, enabled = selected.isNotEmpty() && progress == null)
                 contact?.let { result ->
                     if (result.pages.isNotEmpty()) {
                         val public = result.pages.count { it.inGallery }
@@ -738,14 +837,19 @@ private fun ProjectPhotos(
 /** One photograph in a grid: square, edge to edge. While choosing, a mark in its corner says whether it is chosen. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun Tile(selecting: Boolean, on: Boolean, raw: Boolean, onClick: () -> Unit, onHold: (() -> Unit)? = null, picture: @Composable () -> Unit) {
+internal fun Tile(selecting: Boolean, on: Boolean, raw: Boolean, onClick: () -> Unit, onHold: (() -> Unit)? = null, edited: Boolean? = null, orderNumber: Int? = null, picture: @Composable () -> Unit) {
     val k by animateFloatAsState(if (on) 1f else 0f, tween(250, easing = Motion.Ease), label = "tile")
     Box(
         Modifier
             .aspectRatio(1f)
             .background(Ink.Bg3)
             .combinedClickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick, onLongClick = onHold)
-            .semantics { if (selecting) selected = on },
+            .semantics {
+                if (selecting) selected = on
+                val edit = edited?.let { if (it) "已修改" else "未修改" }
+                if (orderNumber != null) stateDescription = listOfNotNull("选片顺序 $orderNumber", edit).joinToString("，")
+                else if (edit != null) stateDescription = edit
+            },
     ) {
         Box(
             Modifier.fillMaxSize().graphicsLayer {
@@ -759,13 +863,21 @@ internal fun Tile(selecting: Boolean, on: Boolean, raw: Boolean, onClick: () -> 
             "RAW", Type.film.copy(fontSize = 11.sp, letterSpacing = .1.em, shadow = Shadow(Color.Black.copy(alpha = .7f), Offset(0f, 1f), 4f)),
             Modifier.align(Alignment.BottomStart).padding(start = 7.dp, bottom = 5.dp), color = Color.White,
         )
+        if (edited == true) Box(
+            Modifier.align(Alignment.BottomEnd).padding(5.dp).size(20.dp)
+                .clip(CircleShape).background(Color.Black.copy(alpha = .72f)),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Glyph.Edited, tint = Color.White, size = 14.dp) }
         if (selecting) Box(
             Modifier.align(Alignment.TopEnd).padding(7.dp).size(24.dp).clip(CircleShape)
                 .background(if (on) Ink.Amber else Color.Black.copy(alpha = .28f))
                 .border(1.5.dp, if (on) Ink.Amber else Color.White.copy(alpha = .9f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            if (on) Icon(Glyph.Check, tint = Ink.AmberInk, size = 14.dp)
+            if (on) {
+                if (orderNumber != null) Txt(orderNumber.toString(), Type.numMicro, color = Ink.AmberInk)
+                else Icon(Glyph.Check, tint = Ink.AmberInk, size = 14.dp)
+            }
         }
     }
 }

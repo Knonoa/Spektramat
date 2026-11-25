@@ -1,13 +1,13 @@
 package com.spektra.latent.ui
 
+import android.graphics.ColorMatrixColorFilter
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -47,54 +46,189 @@ import com.spektra.latent.data.Frame
 import com.spektra.latent.data.PrintFormat
 import com.spektra.latent.data.Recipes
 import com.spektra.latent.data.StripArt
+import com.spektra.latent.data.StripImprint
 import com.spektra.latent.data.StripPrinter
+import com.spektra.latent.model.DateBack
+import com.spektra.latent.model.EdgeChoices
+import com.spektra.latent.model.Shooting
 import com.spektra.latent.model.FilmStrip
 import com.spektra.latent.model.Look
 import com.spektra.latent.ui.library.SheetRow
+import com.spektra.latent.engine.FilmEngine
+import com.spektra.latent.model.StripStock
+import com.spektra.latent.model.StripProfile
 import com.spektra.latent.model.StripFrame
+import com.spektra.latent.model.StripGate
 import com.spektra.latent.model.StripLayout
 import com.spektra.latent.model.StripMode
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
-private data class StripProof(val revision: Int, val recipe: Look?, val image: android.graphics.Bitmap?)
+internal data class StripProof(val revision: Int, val recipe: Look?, val viewerGeometry: Boolean, val profile: StripProfile?, val image: android.graphics.Bitmap?)
 
 @Composable
-internal fun FilmStripScreen(
-    strip: FilmStrip, frames: Map<Long, Frame>, recipes: Recipes,
-    onChange: (FilmStrip) -> Unit, onBack: () -> Unit, onExport: (PrintFormat) -> Unit,
+internal fun StripSetupSheet(
+    draft: FilmStrip?, onDismiss: () -> Unit, onChange: (FilmStrip) -> Unit,
+    confirmLabel: String = "放到观片台", onOpen: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val shell = LocalShell.current
-    val saved by recipes.all.collectAsStateWithLifecycle()
-    val relevant = strip.frames.mapNotNull { frames[it.id] }.sortedBy { it.id }
-    val proofs = remember { mutableStateMapOf<Long, StripProof>() }
-    val recipe = strip.recipe
-    val missing = relevant.size != strip.frames.size
-    var cropId by remember { mutableStateOf<Long?>(null) }
-    var order by remember { mutableStateOf(false) }
-    var chooseRecipe by remember { mutableStateOf(false) }
-    var exporting by remember { mutableStateOf(false) }
-    var naming by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
-    var format by remember { mutableStateOf(PrintFormat.JPEG) }
-    val layout = remember(strip.mode, strip.perRow, strip.frames.size) { StripLayout(strip.mode, strip.frames.size, strip.perRow, 12) }
-    val output = remember(layout) { StripLayout.output(strip) }
-    val pending = relevant.count { proofs[it.id]?.let { p -> p.revision == it.revision && p.recipe == recipe } != true }
-    val unavailable = relevant.count { proofs[it.id]?.let { p -> p.revision == it.revision && p.recipe == recipe && p.image == null } == true }
+    Sheet(draft != null, onDismiss, title = "整卷观片设置", foot = {
+        Btn("取消", onDismiss, Modifier.weight(1f))
+        Btn(confirmLabel, onOpen, Modifier.weight(1f), BtnKind.Key)
+    }) {
+        if (draft != null) {
+            Txt("先选片基，再统一画幅。设置仅用于本次观片和整卷导出，不改动原文件、原调色和裁切设置。", Type.body, maxLines = 5)
+            Gap(height = 10.dp)
+            StripAppearance(draft, onChange)
+        }
+    }
+}
 
-    LaunchedEffect(relevant, recipe) {
+@Composable
+private fun StripAppearance(strip: FilmStrip, onChange: (FilmStrip) -> Unit) {
+    Ctl("统一片边", value = strip.stock.label) {
+        Chips(StripStock.entries.map { Opt(it.name, it.label) }, strip.stock.name,
+            { onChange(strip.withStock(StripStock.valueOf(it))) }, wrap = true)
+    }
+    val stock = strip.stock
+    Ctl("统一画幅", value = strip.gateLabel) {
+        if (stock == StripStock.Borderless) {
+            Chips(StripGate.entries.map { Opt(it.name, it.label) }, (strip.gate ?: StripGate.Classic).name,
+                { onChange(strip.withStock(stock).copy(gate = StripGate.valueOf(it))) }, wrap = true)
+        } else {
+            Chips(stock.formats.map { Opt(it.name, it.label) }, (strip.profile ?: stock.formats.first()).name,
+                { onChange(strip.withProfile(StripProfile.valueOf(it))) }, wrap = true)
+        }
+    }
+    if (stock != StripStock.Borderless) {
+        Ctl("统一片门", value = EdgeChoices.label(EdgeChoices.rollGates, strip.gateShape),
+            note = "片门只改变边角形状，齿孔由片基决定。") {
+            Chips(EdgeChoices.rollGates.map { Opt(it.wire, it.label) }, strip.gateShape,
+                { onChange(strip.copy(gateShape = it)) }, wrap = true)
+        }
+        if (strip.profile?.format?.hasDateBack != false) {
+            val back = strip.dateBack
+            Ctl("日期后背", note = "日期印在每格的下侧片边，使用各张照片的拍摄日期。") {
+                val choice = if (back == null) "keep" else if (back.on) "on" else "off"
+                Chips(listOf(Opt("keep", "沿用各格"), Opt("off", "关闭"), Opt("on", "统一开启")), choice,
+                    { onChange(strip.copy(dateBack = when (it) {
+                        "keep" -> null
+                        "off" -> (back ?: DateBack()).copy(on = false)
+                        else -> (back ?: DateBack()).copy(on = true)
+                    })) }, wrap = true)
+            }
+            if (back?.on == true) {
+                Ctl("印字样式") {
+                    Chips(EdgeChoices.faces.filter { it.wire != "data" }.map { Opt(it.wire, it.label) }, back.face,
+                        { onChange(strip.copy(dateBack = back.copy(face = it))) }, wrap = true)
+                }
+                Ctl("日期格式") {
+                    Chips(EdgeChoices.orders.map { Opt(it.wire, it.label) }, back.order,
+                        { onChange(strip.copy(dateBack = back.copy(order = it))) }, wrap = true)
+                }
+            }
+        } else {
+            Ctl("日期后背", note = "当前宽幅片门不启用日期后背。")
+        }
+    }
+}
+
+/** Viewing-only transmittance impression derived from the already rendered positive proxy. */
+private fun negativeView(mono: Boolean): ColorMatrixColorFilter = ColorMatrixColorFilter(
+    if (mono) floatArrayOf(-.299f, -.587f, -.114f, 0f, 251f, -.299f, -.587f, -.114f, 0f, 251f,
+        -.299f, -.587f, -.114f, 0f, 251f, 0f, 0f, 0f, 1f, 0f)
+    else floatArrayOf(-.91f, 0f, 0f, 0f, 249f, 0f, -.64f, 0f, 0f, 181f,
+        0f, 0f, -.43f, 0f, 128f, 0f, 0f, 0f, 1f, 0f),
+)
+
+internal class StripPreview(
+    val layout: StripLayout,
+    val pending: Int,
+    val unavailable: Int,
+    val missing: Boolean,
+    val ready: Int,
+    private val strip: FilmStrip,
+    private val proofs: Map<Long, StripProof>,
+    private val masks: Map<Long, ColorMatrixColorFilter?>,
+    private val imprints: Map<Long, StripImprint?>,
+) {
+    fun image(id: Long) = proofs[id]?.image
+    fun filter(id: Long) = masks[id]
+
+    fun drawOnTable(canvas: android.graphics.Canvas, negative: Boolean) {
+        StripArt.draw(canvas, layout, strip, negative, filter = { if (negative) masks[it] else null },
+            imprint = { imprints[it] }, onLightTable = true) { i ->
+            val cell = strip.frames[i]
+            image(cell.id)?.let { cell to it }
+        }
+    }
+}
+
+@Composable
+internal fun rememberStripPreview(strip: FilmStrip, frames: Map<Long, Frame>, session: Int): StripPreview {
+    val context = LocalContext.current
+    val ids = remember(strip.frames) { strip.frames.map { it.id } }
+    val relevant = remember(ids, frames) { ids.mapNotNull(frames::get) }
+    val proofs = remember(session) { mutableStateMapOf<Long, StripProof>() }
+    val recipe = strip.recipe
+    val dateFrames = remember(relevant, recipe, strip.dateBack, strip.profile, strip.viewingEdge) {
+        relevant.filter { StripPrinter.hasImprint(it, strip) }
+    }
+    var shooting by remember(dateFrames) { mutableStateOf(emptyMap<Long, Shooting>()) }
+    LaunchedEffect(dateFrames) {
+        shooting = withContext(Dispatchers.IO) { dateFrames.associate { it.id to Shooting.of(it) } }
+    }
+    val imprints = remember(dateFrames, shooting, strip.dateBack, recipe, strip.profile, strip.viewingEdge) {
+        dateFrames.associate { f -> f.id to StripPrinter.imprint(f, strip, shooting[f.id]) }
+    }
+    val missing = relevant.size != strip.frames.size
+    val layout = remember(strip.mode, strip.perRow, strip.frames.size, strip.gate, strip.viewingEdge, strip.profile) {
+        StripLayout(strip, 12)
+    }
+    val masks = remember(relevant, recipe) {
+        val colour = negativeView(false)
+        val mono = negativeView(true)
+        val catalog = FilmEngine.catalog
+        relevant.associate { f ->
+            val stock = catalog.film(recipe?.film ?: f.look.film)
+            f.id to when { stock?.positive == true -> null; stock?.blackAndWhite == true -> mono; else -> colour }
+        }
+    }
+    val pending = relevant.count { proofs[it.id]?.let { p -> p.revision == it.revision && p.recipe == recipe && p.viewerGeometry == strip.usesViewerGeometry && p.profile == strip.profile } != true }
+    val unavailable = relevant.count { proofs[it.id]?.let { p -> p.revision == it.revision && p.recipe == recipe && p.viewerGeometry == strip.usesViewerGeometry && p.profile == strip.profile && p.image == null } == true }
+
+    LaunchedEffect(session, relevant, recipe, strip.usesViewerGeometry, strip.profile) {
         proofs.keys.toSet().filter { id -> relevant.none { it.id == id } }.forEach { proofs.remove(it) }
         for (frame in relevant) {
-            if (proofs[frame.id]?.let { it.revision == frame.revision && it.recipe == recipe } == true) continue
-            val image = try { StripPrinter.proxy(context, frame, recipe) }
+            if (proofs[frame.id]?.let { it.revision == frame.revision && it.recipe == recipe && it.viewerGeometry == strip.usesViewerGeometry && it.profile == strip.profile } == true) continue
+            val image = try { StripPrinter.proxy(context, frame, strip) }
             catch (e: CancellationException) { throw e }
             catch (e: OutOfMemoryError) { null }
             catch (e: Exception) { Journal.w("FilmStrip", "proxy unavailable: ${frame.id}", e); null }
-            proofs[frame.id] = StripProof(frame.revision, recipe, image)
+            proofs[frame.id] = StripProof(frame.revision, recipe, strip.usesViewerGeometry, strip.profile, image)
         }
     }
+
+    return StripPreview(layout, pending, unavailable, missing, relevant.size - pending, strip, proofs, masks, imprints)
+}
+
+@Composable
+internal fun StripControls(
+    strip: FilmStrip, frames: Map<Long, Frame>, recipes: Recipes, preview: StripPreview, negative: Boolean,
+    editing: Boolean, exporting: Boolean, onDismissEdit: () -> Unit, onDismissExport: () -> Unit,
+    onChange: (FilmStrip) -> Unit, onExport: (PrintFormat) -> Unit,
+) {
+    val saved by recipes.all.collectAsStateWithLifecycle()
+    val recipe = strip.recipe
+    var appearance by remember { mutableStateOf<FilmStrip?>(null) }
+    var cropId by remember { mutableStateOf<Long?>(null) }
+    var order by remember { mutableStateOf(false) }
+    var chooseRecipe by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    var format by remember { mutableStateOf(PrintFormat.JPEG) }
+    val layout = preview.layout
 
     fun move(id: Long, direction: Int) {
         val i = strip.frames.indexOfFirst { it.id == id }
@@ -104,99 +238,31 @@ internal fun FilmStripScreen(
     }
     val moveCurrent by rememberUpdatedState<(Long, Int) -> Unit>(::move)
 
-    @Composable
-    fun Settings() {
-        Ctl("版式") {
+    Sheet(editing, onDismissEdit, title = "整卷设置", foot = {
+        Btn("返回观片台", onDismissEdit, Modifier.weight(1f), BtnKind.Key)
+    }) {
+        Ctl("卷名", value = strip.name) {
+            Btn("修改卷名", { name = strip.name; onDismissEdit(); naming = true }, size = BtnSize.Small)
+        }
+        Ctl("排布") {
             Chips(StripMode.entries.map { Opt(it.name, it.label) }, strip.mode.name,
                 { onChange(strip.copy(mode = StripMode.valueOf(it))) }, wrap = true)
         }
-        if (strip.mode == StripMode.Sleeve) {
-            Ctl("每行格数", value = "${layout.columns} 格 · ${layout.rows} 行",
-                note = "照片按当前片号从左到右排，排满后自动换行。") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Btn("−", { onChange(strip.copy(perRow = layout.columns - 1)) }, enabled = layout.columns > 1, size = BtnSize.Small)
-                    Ruler("每行格数", layout.columns.toFloat(), 1f, strip.frames.size.toFloat(), 1f, minOf(5, strip.frames.size).toFloat(),
-                        { onChange(strip.copy(perRow = it.roundToInt().coerceIn(1, strip.frames.size))) }, {}, Modifier.weight(1f))
-                    Btn("+", { onChange(strip.copy(perRow = layout.columns + 1)) }, enabled = layout.columns < strip.frames.size, size = BtnSize.Small)
-                }
-            }
+        Ctl("画幅与片边", value = "${strip.gateLabel} · ${strip.stock.label}") {
+            Btn("修改观片设置", { onDismissEdit(); appearance = strip }, size = BtnSize.Small, icon = Glyph.Settings)
         }
         Ctl("整卷定调", value = if (recipe == null) "保留各格调色" else saved.firstOrNull { it.look == recipe }?.name ?: "共用配方") {
-            Btn("选择配方", { chooseRecipe = true }, size = BtnSize.Small, icon = Glyph.Recipe)
+            Btn("选择配方", { onDismissEdit(); chooseRecipe = true }, size = BtnSize.Small, icon = Glyph.Recipe)
         }
-        Ctl("片序与裁切", note = "点预览中的任一格可单独裁切。片序调整不会改动原片或项目。") {
-            Btn("整理 ${strip.frames.size} 格", { order = true }, size = BtnSize.Small, icon = Glyph.Film)
-        }
-    }
-
-    @Composable
-    fun Preview(modifier: Modifier) {
-        Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Btn("卷名", { name = strip.name; naming = true }, size = BtnSize.Small, kind = BtnKind.Line)
-                Txt(strip.name, Type.label, Modifier.weight(1f), color = Ink.GlassText, maxLines = 1)
-            }
-            BoxWithConstraints(Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(14.dp)).background(Ink.Well)) {
-                val ratio = layout.width.toFloat() / layout.height
-                val width = minOf(maxWidth, maxHeight * ratio)
-                val height = width / ratio
-                val current by rememberUpdatedState(strip.frames)
-                Canvas(Modifier.align(Alignment.Center).size(width, height)
-                    .semantics { contentDescription = "${strip.mode.label}预览，${strip.frames.size} 格" }
-                    .pointerInput(layout) {
-                        detectTapGestures { p ->
-                            val x = p.x * layout.width / size.width
-                            val y = p.y * layout.height / size.height
-                            layout.cells.indexOfFirst { it.contains(x, y) }.takeIf { it >= 0 }?.let { cropId = current.getOrNull(it)?.id }
-                        }
-                    }) {
-                    drawIntoCanvas { target ->
-                        val native = target.nativeCanvas
-                        val save = native.save()
-                        native.clipRect(0f, 0f, size.width, size.height)
-                        native.scale(size.width / layout.width, size.height / layout.height)
-                        StripArt.draw(native, layout, strip) { i ->
-                            val cell = strip.frames[i]
-                            proofs[cell.id]?.image?.let { cell to it }
-                        }
-                        native.restoreToCount(save)
-                    }
-                }
-            }
-            val status = when {
-                missing -> "有照片已移出片库；移除对应格后可导出。"
-                pending > 0 -> "正在生成代理预览 ${relevant.size - pending}/${relevant.size}"
-                unavailable > 0 -> "$unavailable 格代理预览暂不可用"
-                else -> "${output.width} × ${output.height} px · 导出一张完整作品"
-            }
-            Txt(status, Type.micro, color = if (missing) Ink.Rec else Ink.GlassDim)
+        Ctl("片序与裁切", note = "可逐格调整，保留项目原来的裁切与片序。") {
+            Btn("整理 ${strip.frames.size} 格", { onDismissEdit(); order = true }, size = BtnSize.Small, icon = Glyph.Film)
         }
     }
 
-    GlassPage(behind = {
-        BoxWithConstraints(Modifier.fillMaxSize().background(Ink.Bg)
-            .padding(start = shell.insetLeft + leftInset(), end = rightInset())) {
-            val wide = maxWidth > 640.dp
-            val body = Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = topInset(), bottom = bottomInset() + 12.dp)
-            if (wide) {
-                Row(body, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                    Preview(Modifier.weight(1f).verticalScroll(rememberScrollState()))
-                    Column(Modifier.weight(.67f).verticalScroll(rememberScrollState())) { Settings() }
-                }
-            } else {
-                Column(body.verticalScroll(rememberScrollState())) {
-                    Preview(Modifier.fillMaxWidth())
-                    Settings()
-                }
-            }
-        }
-    }, chrome = {
-        TopBar(title = "整卷胶片", actions = {
-            IconButton(Glyph.Close, "退出整卷编辑", onBack)
-            Btn("导出", { exporting = true }, kind = BtnKind.Key, size = BtnSize.Bar, icon = Glyph.Share, enabled = !missing)
-        })
-    })
-
+    StripSetupSheet(appearance, { appearance = null }, { appearance = it }, confirmLabel = "应用") {
+        appearance?.let { onChange(it) }
+        appearance = null
+    }
     Sheet(naming, { naming = false }, title = "卷名", foot = {
         Btn("确定", { onChange(strip.copy(name = name.trim())); naming = false }, Modifier.weight(1f), BtnKind.Key, enabled = name.isNotBlank())
     }) {
@@ -261,13 +327,15 @@ internal fun FilmStripScreen(
             Btn("重置", { crop(StripFrame(cell.id)) }, Modifier.weight(1f))
             Btn("完成", { cropId = null }, Modifier.weight(1f), BtnKind.Key)
         }) {
-            val image = proofs[cell.id]?.image
+            val image = preview.image(cell.id)
+            val gate = layout.cells[strip.frames.indexOf(cell)]
+            val ratio = gate.w.toFloat() / gate.h
             if (image != null) Canvas(Modifier.align(Alignment.CenterHorizontally).height(128.dp)
-                .aspectRatio(if (layout.vertical) 2f / 3 else 3f / 2)) {
-                val src = cell.crop(image.width, image.height, layout.vertical)
+                .aspectRatio(ratio)) {
+                val src = cell.crop(image.width, image.height, ratio.toDouble())
                 drawIntoCanvas {
                     it.nativeCanvas.drawBitmap(image, android.graphics.Rect(src.x, src.y, src.right, src.bottom),
-                        android.graphics.RectF(0f, 0f, size.width, size.height), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+                        android.graphics.RectF(0f, 0f, size.width, size.height), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG).apply { if (negative) colorFilter = preview.filter(cell.id) })
                 }
             }
             Ruler("缩放", cell.zoom, 1f, 3f, .05f, 1f, { crop(cell.copy(zoom = it)) }, {})
@@ -275,10 +343,11 @@ internal fun FilmStripScreen(
             Ruler("垂直位置", cell.y, -1f, 1f, .05f, 0f, { crop(cell.copy(y = it)) }, {})
         }
     }
-    Sheet(exporting, { exporting = false }, title = "导出 ${strip.mode.label}", foot = {
-        Btn("加入冲印队列", { exporting = false; onExport(format) }, Modifier.weight(1f), BtnKind.Key, enabled = !missing)
+    val output = remember(layout) { StripLayout.output(strip) }
+    Sheet(exporting, onDismissExport, title = "导出 ${strip.mode.label}", foot = {
+        Btn("加入冲印队列", { onDismissExport(); onExport(format) }, Modifier.weight(1f), BtnKind.Key, enabled = !preview.missing)
     }) {
-        Txt("${strip.frames.size} 格 · ${output.width} × ${output.height} px。逐张读取原片渲染，保存为一张图片。", Type.body)
+        Txt("${strip.frames.size} 格 · ${output.width} × ${output.height} px。逐张读取原片渲染，以当前画幅和片边保存一张正片。负片模式只用于观片。", Type.body)
         Gap(height = 10.dp)
         Chips(listOf(Opt("JPEG", "JPEG"), Opt("PNG", "PNG · 16 位")), format.name, { format = PrintFormat.valueOf(it) })
     }

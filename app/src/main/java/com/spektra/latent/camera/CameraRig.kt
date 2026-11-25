@@ -69,6 +69,7 @@ import com.spektra.latent.data.CaptureOriginal
 import com.spektra.latent.gl.CameraFilm
 import com.spektra.latent.gl.FilmEffect
 import com.spektra.latent.gl.GlCore
+import com.spektra.latent.model.Format
 import com.spektra.latent.model.Look
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -162,7 +163,9 @@ class CameraRig(
     /** True while the viewfinder is the window given with [window] and not the CameraX preview view. */
     var direct by mutableStateOf(false); private set
     /** The film in the camera: every frame shot is filed with this look. */
-    var look by mutableStateOf(Look.fromJson(prefs.getString("look", null))); private set
+    var look by mutableStateOf(Look.fromJson(prefs.getString("look", null)).let {
+        if (it.format == Format.XPAN.id) it.withFormat(Format.XPAN) else it
+    }); private set
 
     var qualities by mutableStateOf<List<Quality>>(emptyList()); private set
     var quality by mutableStateOf(Quality.FHD); private set
@@ -601,8 +604,12 @@ class CameraRig(
 
     fun load(filmId: String) = change(look.withFilm(filmId))
 
+    fun pick135Gate(panorama: Boolean) = change(if (panorama) look.withFormat(Format.XPAN)
+        else look.withFormat(Format.F135).copy(aspect = "3:2"))
+
     /** Everything else about the loaded film: its format, its edge, the date back, a recipe, the shape of the picture. */
-    fun change(next: Look) {
+    fun change(value: Look) {
+        val next = if (value.format == Format.XPAN.id) value.withFormat(Format.XPAN) else value
         if (next == look) return
         if (recordingBusy) {
             notice = "录制期间胶片配方已锁定，请结束录制后修改。"

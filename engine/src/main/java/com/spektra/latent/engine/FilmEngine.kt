@@ -398,6 +398,10 @@ object FilmEngine {
     /** Oriented dimensions of a supported original, or null when the engine cannot read it. */
     fun probe(path: String): IntArray? = Native.probe(path)
 
+    /** A validated JPEG with an HDR gain map. No fallback to the base JPEG. */
+    fun probeHdrJpeg(path: String): IntArray = Native.probeHdrJpeg(path)
+    fun decodeHdrJpeg(path: String, maxEdge: Int): LinearImage = LinearImage(Native.decodeHdrJpeg(path, maxEdge))
+
     /**
      * Develops a supported original directly into colour-managed float32 RGB.
      * [maxEdge] 0 keeps the native size; a positive value is only for proxies.

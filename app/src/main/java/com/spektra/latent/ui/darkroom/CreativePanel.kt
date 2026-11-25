@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +32,9 @@ import com.spektra.latent.ui.Glyph
 import com.spektra.latent.ui.IconButton
 import com.spektra.latent.ui.Ink
 import com.spektra.latent.ui.Ruler
+import com.spektra.latent.ui.Opt
+import com.spektra.latent.ui.Seg
+import com.spektra.latent.ui.SegStyle
 import com.spektra.latent.ui.Toggle
 import com.spektra.latent.ui.Txt
 import com.spektra.latent.ui.Type
@@ -48,21 +55,6 @@ internal fun CreativePanel(
     fun change(value: CreativeLook) = host.change(host.look.copy(creative = value))
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) onImport(uris)
-    }
-    Ctl("柔焦", value = "${creative.softFocus.roundToInt()}", valueSet = creative.softFocus > 0,
-        note = "保留清晰核心，柔化画面与明暗过渡。") {
-        Ruler("柔焦", creative.softFocus, 0f, 100f, 1f, 0f,
-            { change(host.look.creative.copy(softFocus = it)) }, host::commit)
-    }
-    Ctl("炫光", value = "${creative.flare.roundToInt()}", valueSet = creative.flare > 0,
-        note = "由画面亮部形成镜头光斑与柔和散射。") {
-        Ruler("炫光", creative.flare, 0f, 100f, 1f, 0f,
-            { change(host.look.creative.copy(flare = it)) }, host::commit)
-    }
-    Ctl("辉光", value = "${creative.glow.roundToInt()}", valueSet = creative.glow > 0,
-        note = "让高光柔和扩散，与胶片本身的光晕独立调节。") {
-        Ruler("辉光", creative.glow, 0f, 100f, 1f, 0f,
-            { change(host.look.creative.copy(glow = it)) }, host::commit)
     }
     Ctl("多重曝光", value = "${creative.layers.size + 1} / ${CreativeLook.MAX_IMAGES}",
         valueSet = creative.layers.isNotEmpty(), note = "包含当前底图，最多 5 张。可逐层调整位置、大小、角度和渐变；导出使用原片。") {
@@ -95,10 +87,12 @@ internal fun CreativePanel(
                         }
                         val p = layer.placement
                         Txt("可拖动画框中的叠加层，或双指缩放和旋转。", Type.micro, color = Ink.GlassDim, maxLines = 2)
-                        PlacementRuler("水平位置", p.x * 100, -100f, 100f, 0f, "%", { n -> place { it.copy(x = n / 100) } }, host::commit)
-                        PlacementRuler("垂直位置", p.y * 100, -100f, 100f, 0f, "%", { n -> place { it.copy(y = n / 100) } }, host::commit)
-                        PlacementRuler("缩放", p.scale * 100, 25f, 300f, 100f, "%", { n -> place { it.copy(scale = n / 100) } }, host::commit)
-                        PlacementRuler("旋转", p.rotation, -180f, 180f, 0f, "°", { n -> place { it.copy(rotation = n) } }, host::commit)
+                        DetailGroup("精确构图", p.x != 0f || p.y != 0f || p.scale != 1f || p.rotation != 0f) {
+                            PlacementRuler("水平位置", p.x * 100, -100f, 100f, 0f, "%", { n -> place { it.copy(x = n / 100) } }, host::commit)
+                            PlacementRuler("垂直位置", p.y * 100, -100f, 100f, 0f, "%", { n -> place { it.copy(y = n / 100) } }, host::commit)
+                            PlacementRuler("缩放", p.scale * 100, 25f, 300f, 100f, "%", { n -> place { it.copy(scale = n / 100) } }, host::commit)
+                            PlacementRuler("旋转", p.rotation, -180f, 180f, 0f, "°", { n -> place { it.copy(rotation = n) } }, host::commit)
+                        }
                         Ctl("渐变蒙版", note = "让叠加从画面一侧逐渐出现；移动照片时蒙版留在画幅上。", trailing = {
                             Toggle(p.gradient, { enabled -> place { it.copy(gradient = enabled) }; host.commit() }, "渐变蒙版")
                         })
@@ -118,6 +112,25 @@ internal fun CreativePanel(
             }
         }
     }
+    var effect by rememberSaveable { mutableIntStateOf(0) }
+    val effects = listOf("柔焦", "镜头炫光", "高光扩散")
+    val amounts = listOf(creative.softFocus, creative.flare, creative.glow)
+    Ctl("镜头效果") {
+        Seg(effects.mapIndexed { i, name -> Opt(i.toString(), if (amounts[i] > 0f) "$name ·" else name) },
+            effect.toString(), { effect = it.toInt() }, Modifier.fillMaxWidth(), SegStyle.Workbench, block = true)
+    }
+    val label = effects[effect]
+    Ctl(label, value = "${amounts[effect].roundToInt()}%", valueSet = amounts[effect] > 0f) {
+        Ruler(label, amounts[effect], 0f, 100f, 1f, 0f, { amount ->
+            val l = host.look.creative
+            change(when (effect) {
+                0 -> l.copy(softFocus = amount)
+                1 -> l.copy(flare = amount)
+                else -> l.copy(glow = amount)
+            })
+        }, host::commit)
+    }
+
 }
 
 @Composable

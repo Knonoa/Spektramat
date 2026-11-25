@@ -12,6 +12,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
@@ -19,6 +21,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import com.spektra.latent.data.Loupe
 import com.spektra.latent.data.Placement
 import com.spektra.latent.data.TableDoc
+import com.spektra.latent.ui.StripPreview
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -107,23 +110,34 @@ fun TableDoc.with(d: Delta?): TableDoc {
         copy(loupes = loupes.map { if (it.id == d.id) it.copy(cx = it.cx + d.dx, cy = it.cy + d.dy, size = (it.size * d.factor).coerceIn(80f, 8000f)) else it })
     } else {
         copy(placements = placements.map {
-            if (it.id == d.id) it.copy(cx = it.cx + d.dx, cy = it.cy + d.dy, w = (it.w * d.factor).coerceIn(60f, 20000f), rot = it.rot + d.rotation) else it
+            if (it.id == d.id) it.with(d) else it
         })
     }
+}
+
+internal fun Placement.with(d: Delta?) = if (d == null || id != d.id || d.loupe) this else copy(
+    cx = cx + d.dx, cy = cy + d.dy, w = (w * d.factor).coerceIn(60f, 20000f), rot = rot + d.rotation,
+)
+
+internal fun Placement.contains(point: Offset, height: Float): Boolean {
+    val r = -rot * Math.PI.toFloat() / 180f
+    val dx = point.x - cx
+    val dy = point.y - cy
+    return abs(dx * cos(r) - dy * sin(r)) <= w / 2 && abs(dx * sin(r) + dy * cos(r)) <= height / 2
+}
+
+internal fun Placement.outline(height: Float): Rect {
+    val a = rot * Math.PI.toFloat() / 180f
+    val hw = (abs(cos(a)) * w + abs(sin(a)) * height) / 2
+    val hh = (abs(sin(a)) * w + abs(cos(a)) * height) / 2
+    return Rect(cx - hw, cy - hh, cx + hw, cy + hh)
 }
 
 /** Height over width of each frame's picture, by frame id; 2:3 until it is known. */
 typealias Shapes = (Long) -> Float
 
 fun hitPhoto(doc: TableDoc, shape: Shapes, x: Float, y: Float): Placement? =
-    doc.placements.sortedByDescending { it.z }.firstOrNull { p ->
-        val r = -p.rot * Math.PI.toFloat() / 180f
-        val dx = x - p.cx
-        val dy = y - p.cy
-        val lx = dx * cos(r) - dy * sin(r)
-        val ly = dx * sin(r) + dy * cos(r)
-        abs(lx) <= p.w / 2 && abs(ly) <= p.w * shape(p.frameId) / 2
-    }
+    doc.placements.sortedByDescending { it.z }.firstOrNull { it.contains(Offset(x, y), it.w * shape(it.frameId)) }
 
 fun hitLoupe(doc: TableDoc, x: Float, y: Float): Loupe? = doc.loupes.lastOrNull { hypot(x - it.cx, y - it.cy) <= it.size / 2 }
 
@@ -254,7 +268,11 @@ fun arranged(doc: TableDoc, shape: Shapes): TableDoc {
 }
 
 /** What the painter needs to know besides the document. */
-class Scene(
+internal class TableRoll(val pose: Placement, val preview: StripPreview, val negative: Boolean) {
+    val height get() = pose.w * preview.layout.height / preview.layout.width
+}
+
+internal class Scene(
     val doc: TableDoc,
     val view: View,
     val lamp: Lamp,
@@ -267,10 +285,11 @@ class Scene(
     val guides: List<Guide> = emptyList(),
     /** Loupes drawn here as plain magnifiers (where the glass shader cannot run). */
     val plainLoupes: Boolean = false,
+    val roll: TableRoll? = null,
 )
 
 /** The loupes of a scene in screen pixels: centre x, centre y, radius, power. */
-fun Scene.lenses(size: Size): List<FloatArray> = doc.loupes.map {
+internal fun Scene.lenses(size: Size): List<FloatArray> = doc.loupes.map {
     floatArrayOf(size.width / 2 + view.x + it.cx * view.s, size.height / 2 + view.y + it.cy * view.s, it.size / 2 * view.s, it.zoom)
 }
 
@@ -293,10 +312,22 @@ private fun DrawScope.film(scene: Scene) {
             drawRect(Color.Black.copy(alpha = 0.22f), topLeft, Size(p.w, h), style = Stroke(min(1.2f / scene.view.s, p.w * 0.004f)))
         }
     }
+    scene.roll?.let { roll ->
+        val p = roll.pose
+        rotate(p.rot, Offset(p.cx, p.cy)) {
+            translate(p.cx - p.w / 2, p.cy - roll.height / 2) {
+                val k = p.w / roll.preview.layout.width
+                scale(k, k, pivot = Offset.Zero) {
+                    drawIntoCanvas { roll.preview.drawOnTable(it.nativeCanvas, roll.negative) }
+                }
+            }
+        }
+    }
+
 }
 
 /** Paints the table: the lit surface, the film lying on it, what the loupes do to the light, and the screen's own marks. */
-fun DrawScope.drawTable(scene: Scene) {
+internal fun DrawScope.drawTable(scene: Scene) {
     val view = scene.view
     val lamp = scene.lamp
     val ink = if (lamp.on) Color(0xFF121316) else Color.White
@@ -372,8 +403,10 @@ fun DrawScope.drawTable(scene: Scene) {
                     if (g.vertical) drawLine(colour, Offset(g.at, g.from - 40 * k), Offset(g.at, g.to + 40 * k), k * density, pathEffect = effect)
                     else drawLine(colour, Offset(g.from - 40 * k, g.at), Offset(g.to + 40 * k, g.at), k * density, pathEffect = effect)
                 }
-                scene.doc.placements.firstOrNull { it.id == scene.selectedPhoto }?.let { p ->
-                    val h = p.w * scene.shape(p.frameId)
+                val selected = scene.roll?.pose?.takeIf { it.id == scene.selectedPhoto }
+                    ?: scene.doc.placements.firstOrNull { it.id == scene.selectedPhoto }
+                selected?.let { p ->
+                    val h = scene.roll?.takeIf { it.pose.id == p.id }?.height ?: p.w * scene.shape(p.frameId)
                     val off = 7f * k * density
                     rotate(p.rot, Offset(p.cx, p.cy)) {
                         val frame = Stroke(1.5f * k * density, pathEffect = if (p.locked) PathEffect.dashPathEffect(floatArrayOf(8f * k * density, 6f * k * density)) else null)

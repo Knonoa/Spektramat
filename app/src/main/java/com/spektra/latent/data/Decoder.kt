@@ -24,6 +24,7 @@ object Decoder {
 
     fun probe(file: File): IntArray? = when (val kind = supportedKind(file)) {
         Kind.Native, Kind.Jpeg -> FilmEngine.probe(file.path)
+        Kind.HdrJpeg -> hdrJpeg { FilmEngine.probeHdrJpeg(file.path) }
         else -> if (Build.VERSION.SDK_INT >= 28) {
             // Stop at the header; ImageInfo already includes the encoded orientation.
             var dimensions: IntArray? = null
@@ -75,6 +76,7 @@ object Decoder {
     fun decode(file: File, maxEdge: Int, lensShading: Boolean = true): LinearImage {
         val kind = supportedKind(file)
         if (kind == Kind.Native || kind == Kind.Jpeg) return FilmEngine.decode(file.path, maxEdge, lensShading)
+        if (kind == Kind.HdrJpeg) return hdrJpeg { FilmEngine.decodeHdrJpeg(file.path, maxEdge) }
         val bitmap = try { platform8(file) } catch (e: ImageDecoder.DecodeException) {
             throw unreadable(kind, e)
         } ?: throw unreadable(kind)
@@ -124,6 +126,12 @@ object Decoder {
         return decoded
     }
 
+    private inline fun <T> hdrJpeg(read: () -> T): T = try {
+        read()
+    } catch (e: IOException) {
+        throw IOException("无法完整解码这张 HDR JPEG：增益图或色彩信息损坏，或使用了暂不支持的编码。未降为 SDR。", e)
+    }
+
     private fun unreadable(kind: Kind, cause: IOException? = null) = IOException(when (kind) {
         Kind.Heif -> "无法解码这张 HEIC／HEIF 照片，请检查文件与设备支持"
         Kind.Avif -> "无法解码这张 AVIF 照片，请检查文件与设备支持"
@@ -131,7 +139,7 @@ object Decoder {
     }, cause)
 
     private fun supportedKind(file: File): Kind = when (val kind = PhoneImageFormat.kind(file)) {
-        Kind.Jpeg -> kind.also { PhoneImageFormat.requireJpegSdr(file) }
+        Kind.Jpeg -> PhoneImageFormat.jpegKind(file)
         Kind.Heif, Kind.Avif -> {
             if (Build.VERSION.SDK_INT < (if (kind == Kind.Heif) 28 else 31)) {
                 throw IOException(if (kind == Kind.Heif) "HEIC／HEIF 需要 Android 9 或更新版本" else "AVIF 需要 Android 12 或更新版本")

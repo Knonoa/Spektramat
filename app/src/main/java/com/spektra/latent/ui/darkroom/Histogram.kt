@@ -84,6 +84,19 @@ internal fun measureHistogram(pixels: IntArray, width: Int, height: Int, gate: F
     return HistogramData(bins, high.toFloat() / max(n, 1), low.toFloat() / max(n, 1))
 }
 
+/** Encoded luminance and R/G/B, in the same 0–1 domain drawn on the curve's horizontal axis. */
+internal fun measureCurveHistogram(pixels: IntArray): Array<IntArray> {
+    val bins = Array(4) { IntArray(256) }
+    for (p in pixels) {
+        val r = p ushr 16 and 255
+        val g = p ushr 8 and 255
+        val b = p and 255
+        bins[0][(2126 * r + 7152 * g + 722 * b + 5000) / 10000]++
+        bins[1][r]++; bins[2][g]++; bins[3][b]++
+    }
+    return bins
+}
+
 /** From one per cent of the picture on, a clipped end is marked in amber. */
 private const val CLIP_WARN = .01f
 

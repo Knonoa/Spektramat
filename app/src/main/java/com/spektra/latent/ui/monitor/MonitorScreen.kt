@@ -284,7 +284,6 @@ private fun Live(
 ) {
     val shell = LocalShell.current
     val haptic = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
     var reviewing by remember { mutableStateOf<Long?>(null) }
     val shotForReview = monitor.recentShots.firstOrNull { it.id == reviewing }
     val picture = monitor.picture
@@ -295,10 +294,7 @@ private fun Live(
             FileImage(shot.thumb, Modifier.fillMaxWidth().height(240.dp), scale = ContentScale.Fit)
             Txt("${shot.number} · ${shot.name}", Type.label, maxLines = 2)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Btn(if (shot.picked) "取消入选" else "标记入选", {
-                    scope.launch { monitor.pick(shot.id, !shot.picked) }
-                }, Modifier.weight(1f), BtnKind.Key)
-                Btn("工作台校样", { reviewing = null; onOpen(shot.id) }, Modifier.weight(1f), BtnKind.Line)
+                Btn("工作台校样", { reviewing = null; onOpen(shot.id) }, Modifier.weight(1f), BtnKind.Key)
             }
         }
     }
@@ -391,12 +387,10 @@ private fun Live(
                             Box(
                                 Modifier.size(46.dp).border(2.dp, Ink.Paper)
                                     .clickable(remember { MutableInteractionSource() }, indication = null) { reviewing = shot.id }
-                                    .semantics { contentDescription = "查看 ${shot.name}${if (shot.picked) "，已入选" else ""}" },
+                                    .semantics { contentDescription = "查看 ${shot.name}" },
                             ) {
                                 FileImage(shot.thumb, Modifier.fillMaxSize().padding(2.dp))
-                                if (shot.picked) Box(Modifier.align(Alignment.TopEnd).background(Ink.Bg)) {
-                                    Icon(Glyph.Check, tint = Ink.Accent, size = 14.dp)
-                                }
+
                             }
                         }
                     }

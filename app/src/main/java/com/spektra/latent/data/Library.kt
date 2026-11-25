@@ -62,10 +62,14 @@ data class Frame(
     /** The thumbnail on disk shows the look as of this revision. */
     val thumb: File,
     val revision: Int,
-    val picked: Boolean = false,
     val tethered: Boolean = false,
 ) {
     val longEdge: Int get() = max(width, height)
+
+    companion object {
+        /** Imported and captured photos start here, even when captured with a custom look. */
+        internal const val INITIAL_REVISION = 1
+    }
 }
 
 data class Roll(val id: Long, val name: String, val created: Long, val frames: List<Frame>)
@@ -104,6 +108,7 @@ class Library(context: Context) {
     // project cannot disappear between choosing its id and filing an original.
     private val catalogue = Mutex()
     private val thumbnailJobs = HashMap<Long, Job>()
+    private val thumbnailGate = Mutex()
     private val thumbnailScope = (app as? LatentApp)?.scope ?: CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _rolls = MutableStateFlow<List<Roll>>(emptyList())
@@ -297,65 +302,82 @@ class Library(context: Context) {
         }
     }
 
-    /** Selection is project metadata; it must not invalidate an image or its cached thumbnail. */
-    suspend fun setPicked(frameIds: Collection<Long>, picked: Boolean) = withContext(Dispatchers.IO) {
-        catalogue.withLock {
-            db.beginTransaction()
-            try {
-                val values = ContentValues().apply { put("picked", if (picked) 1 else 0) }
-                for (id in frameIds.distinct()) if (visibleFrame(id)) db.update("frame", values, "id=?", arrayOf(id.toString()))
-                db.setTransactionSuccessful()
-            } finally { db.endTransaction() }
-            publish()
-        }
-    }
-
     /** Persist the recipe immediately; slow thumbnail work never holds the catalogue lock. */
     suspend fun saveLook(frameId: Long, look: Look) = withContext(Dispatchers.IO) {
         catalogue.withLock {
             val f = frame(frameId) ?: return@withLock
             if (f.look == look) return@withLock
             val revision = f.revision + 1
-            db.update("frame", ContentValues().apply {
-                put("look", look.toJson().toString())
-                put("revision", revision)
-            }, "id=?", arrayOf(frameId.toString()))
+            writeLook(f, look)
             publish()
-            thumbnailJobs.remove(frameId)?.cancel()
-            thumbnailJobs[frameId] = thumbnailScope.launch(Dispatchers.IO) {
-                val out = thumbFile(f.file, revision)
-                val pending = File(thumbs, out.name + ".${UUID.randomUUID()}.pending")
+            queueThumbnail(f, look, revision)
+        }
+    }
+
+    /** Apply to the latest looks, preserving per-photo corrections, and publish the batch once. */
+    internal suspend fun applyRecipe(rollId: Long, frameIds: Collection<Long>, recipe: Look): Int = withContext(Dispatchers.IO) {
+        catalogue.withLock {
+            val frames = _rolls.value.firstOrNull { it.id == rollId }?.frames.orEmpty().associateBy { it.id }
+            val targets = frameIds.distinct().mapNotNull(frames::get)
+            val changes = targets.mapNotNull { f -> f.look.withRecipe(recipe).takeIf { it != f.look }?.let { f to it } }
+            if (changes.isNotEmpty()) {
+                db.beginTransaction()
                 try {
-                    kotlinx.coroutines.delay(350)
-                    currentCoroutineContext().ensureActive()
+                    for ((f, look) in changes) writeLook(f, look)
+                    db.setTransactionSuccessful()
+                } finally { db.endTransaction() }
+                publish()
+                for ((f, look) in changes) queueThumbnail(f, look, f.revision + 1)
+            }
+            targets.size
+        }
+    }
+
+    private fun writeLook(f: Frame, look: Look) {
+        db.update("frame", ContentValues().apply {
+            put("look", look.toJson().toString())
+            put("revision", f.revision + 1)
+        }, "id=?", arrayOf(f.id.toString()))
+    }
+
+    private fun queueThumbnail(f: Frame, look: Look, revision: Int) {
+        val frameId = f.id
+        thumbnailJobs.remove(frameId)?.cancel()
+        thumbnailJobs[frameId] = thumbnailScope.launch(Dispatchers.IO) {
+            val out = thumbFile(f.file, revision)
+            val pending = File(thumbs, out.name + ".${UUID.randomUUID()}.pending")
+            try {
+                kotlinx.coroutines.delay(350)
+                currentCoroutineContext().ensureActive()
+                thumbnailGate.withLock {
                     PhotoProxyStore.get(app).acquire(f, look.aspect, look.lensShading, THUMB_EDGE).use {
                         currentCoroutineContext().ensureActive()
                         renderThumb(it, look, pending, rebateOf(f, look))
                     }
-                    currentCoroutineContext().ensureActive()
-                    catalogue.withLock {
-                        val current = frame(frameId)
-                        if (current?.revision == revision && current.look == look) {
-                            if (!pending.renameTo(out)) throw IOException("thumbnail could not be published")
-                            f.thumb.delete()
-                            thumbs.listFiles { file -> file.name.startsWith(f.file.nameWithoutExtension + "_${f.revision}_p") }
-                                ?.forEach { it.delete() }
-                        }
+                }
+                currentCoroutineContext().ensureActive()
+                catalogue.withLock {
+                    val current = frame(frameId)
+                    if (current?.revision == revision && current.look == look) {
+                        if (!pending.renameTo(out)) throw IOException("thumbnail could not be published")
+                        f.thumb.delete()
+                        thumbs.listFiles { file -> file.name.startsWith(f.file.nameWithoutExtension + "_${f.revision}_p") }
+                            ?.forEach { it.delete() }
                     }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (e: Exception) {
-                    Journal.w(TAG, "thumbnail failed for ${f.name}; recipe saved", e)
-                } catch (e: OutOfMemoryError) {
-                    Journal.w(TAG, "no memory for thumbnail of ${f.name}; recipe saved", e)
-                } finally {
-                    pending.delete()
-                    File(pending.parentFile, pending.name + ".tmp").delete()
-                    val completedJob = currentCoroutineContext()[Job]
-                    withContext(NonCancellable) {
-                        catalogue.withLock {
-                            if (thumbnailJobs[frameId] == completedJob) thumbnailJobs.remove(frameId)
-                        }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                Journal.w(TAG, "thumbnail failed for ${f.name}; recipe saved", e)
+            } catch (e: OutOfMemoryError) {
+                Journal.w(TAG, "no memory for thumbnail of ${f.name}; recipe saved", e)
+            } finally {
+                pending.delete()
+                File(pending.parentFile, pending.name + ".tmp").delete()
+                val completedJob = currentCoroutineContext()[Job]
+                withContext(NonCancellable) {
+                    catalogue.withLock {
+                        if (thumbnailJobs[frameId] == completedJob) thumbnailJobs.remove(frameId)
                     }
                 }
             }
@@ -595,7 +617,7 @@ class Library(context: Context) {
             put("focal", exif?.getAttributeDouble(ExifInterface.TAG_FOCAL_LENGTH, 0.0) ?: 0.0)
             put("metered", metered.toDouble())
             put("look", look.toJson().toString())
-            put("revision", 1)
+            put("revision", Frame.INITIAL_REVISION)
             put("tethered", if (tethered) 1 else 0)
         })
     }
@@ -660,7 +682,7 @@ class Library(context: Context) {
     private fun publish() {
         val frames = HashMap<Long, ArrayList<Frame>>()
         db.rawQuery(
-            "SELECT frame.id, roll_id, number, file, frame.name, raw, width, height, taken, camera, lens, iso, shutter, aperture, focal, metered, look, revision, picked, tethered FROM frame JOIN roll ON roll.id=frame.roll_id WHERE roll.archived=0 ORDER BY roll_id, number",
+            "SELECT frame.id, roll_id, number, file, frame.name, raw, width, height, taken, camera, lens, iso, shutter, aperture, focal, metered, look, revision, tethered FROM frame JOIN roll ON roll.id=frame.roll_id WHERE roll.archived=0 ORDER BY roll_id, number",
             null,
         ).use { c ->
             while (c.moveToNext()) {
@@ -672,7 +694,7 @@ class Library(context: Context) {
                     camera = c.getString(9), lens = c.getString(10), iso = c.getInt(11), shutter = c.getDouble(12),
                     aperture = c.getDouble(13), focal = c.getDouble(14), meteredEv = c.getFloat(15),
                     look = Look.fromJson(c.getString(16)),
-                    thumb = thumbFile(file, revision), revision = revision, picked = c.getInt(18) != 0, tethered = c.getInt(19) != 0,
+                    thumb = thumbFile(file, revision), revision = revision, tethered = c.getInt(18) != 0,
                 )
             }
         }
@@ -725,7 +747,7 @@ class Library(context: Context) {
                     camera TEXT NOT NULL DEFAULT '', lens TEXT NOT NULL DEFAULT '', iso INTEGER NOT NULL DEFAULT 0,
                     shutter REAL NOT NULL DEFAULT 0, aperture REAL NOT NULL DEFAULT 0, focal REAL NOT NULL DEFAULT 0,
                     metered REAL NOT NULL DEFAULT 0, look TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
-                    picked INTEGER NOT NULL DEFAULT 0, tethered INTEGER NOT NULL DEFAULT 0)""",
+                    tethered INTEGER NOT NULL DEFAULT 0)""",
             )
             db.execSQL("CREATE INDEX frame_roll ON frame (roll_id, number)")
             db.execSQL(

@@ -38,6 +38,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -172,11 +173,6 @@ class DarkroomState(
             try {
                 proxies.acquire(frame, key.aspect, key.lensShading, PREVIEW_EDGE).use { image ->
                     if (disposed || generation != loadGeneration) return@use
-                    val display = FilmEngine.display(image)
-                    main.post {
-                        if (!disposed && generation == loadGeneration) original = display.asImageBitmap()
-                        else display.recycle()
-                    }
                     val small = image.scaled(PROOF_EDGE)
                     synchronized(sourceLock) {
                         if (disposed || generation != loadGeneration) {
@@ -191,8 +187,14 @@ class DarkroomState(
                             loadedSource = key
                         }
                     }
+                    val display = FilmEngine.display(image)
+                    main.post {
+                        if (!disposed && generation == loadGeneration) {
+                            original = display.asImageBitmap()
+                            show()
+                        } else display.recycle()
+                    }
                 }
-                main.post { if (!disposed && generation == loadGeneration) show() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -451,6 +453,20 @@ class DarkroomState(
             }
         } catch (e: OutOfMemoryError) {
             main.post { if (!disposed && wants.value == want) proofing = false }
+        }
+    }
+
+    /** Inspect the input of the curve on a small display proxy, independent of curve output. */
+    internal suspend fun curveHistogram(l: Look): Array<IntArray>? = withContext(Dispatchers.Default) {
+        val source = inputFor(l, SourceKey(l.aspect, l.lensShading), 256, originalOnly = true) ?: return@withContext null
+        val neutral = Look()
+        source.use { image ->
+            val display = FilmEngine.adjustPhoto(image, l.grade(0f), neutral.finish(), neutral.finishTable())
+            try {
+                val pixels = IntArray(display.width * display.height)
+                display.getPixels(pixels, 0, display.width, 0, 0, display.width, display.height)
+                measureCurveHistogram(pixels)
+            } finally { display.recycle() }
         }
     }
 

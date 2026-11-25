@@ -263,6 +263,7 @@ void seven_seg_polys(const std::string& text, double h, double s0, double t0, Op
     for (char ch : text) {
         if (ch == ' ') { x += 0.45 * h; continue; }
         if (ch == '\'') { rect(x, 0.72 * h, th, 0.28 * h); x += 0.35 * h; continue; }
+        if (ch == ':') { rect(x, 0.29 * h, th, th); rect(x, 0.59 * h, th, th); x += 0.38 * h; continue; }
         if (ch < '0' || ch > '9') { x += 0.45 * h; continue; }
         const char* segs = kSeg[ch - '0'];
         const double gap = 0.6 * th;
@@ -286,6 +287,7 @@ double seven_seg_width(const std::string& text, double h) {
     for (char ch : text) {
         if (ch == ' ') x += 0.45 * h;
         else if (ch == '\'') x += 0.35 * h;
+        else if (ch == ':') x += 0.38 * h;
         else x += 0.52 * h + 0.28 * h;
     }
     return std::max(0.0, x - 0.28 * h);
@@ -1679,12 +1681,11 @@ void imprint_groups(const OverscanLayout& L, const Params& params, double frame_
     const double gt = open ? 0.5 * (L.film_w - band) : (L.valid ? L.gate_t0 : 0.0);
     const bool gapped = L.valid && !open;
     const double gap = gapped ? std::max(0.6, (L.vertical ? L.canvas_h : L.canvas_w) * L.px - L.gate_along - L.pair_adv) * 0.5 : 0.0;
-    if (is120) {
+    if (is120 && L.valid && !open) {
         // One line in the margin beside the frame, reading along the film,
         // ~0.3 mm off the gate, on the side away from the stock name (645N):
         // the data from the frame's leading end, the date ending at its far
         // end, so the two never meet. There is no margin without the film.
-        if (!L.valid) return;
         const double h = 0.55 * k;
         const double t_base = gt + gh + 0.30 + h;
         if (!data_text.empty()) {

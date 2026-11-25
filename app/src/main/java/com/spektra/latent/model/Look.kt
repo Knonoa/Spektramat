@@ -77,6 +77,13 @@ data class Look(
     /** The frame's long edge on the film, in micrometres: what grain and halation are sized by. */
     val formatUm: Float get() = Format.of(format).longMm * 1000f
 
+    /** Selecting the XPan camera also selects its opening; the saved original stays whole. */
+    fun withFormat(next: Format): Look = copy(format = next.id, aspect = when {
+        next == Format.XPAN -> Aspects.XPAN
+        format == Format.XPAN.id && aspect == Aspects.XPAN -> ""
+        else -> aspect
+    })
+
     /** Width and height of a [width] x [height] original once it is cut to [aspect]. */
     fun frameSize(width: Int, height: Int): IntArray = Aspects.rect(width, height, aspect).let { intArrayOf(it[2], it[3]) }
 

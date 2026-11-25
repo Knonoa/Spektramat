@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -78,6 +79,7 @@ enum class SegStyle(val height: Dp, val pad: Dp, val font: Float) {
     TabsNarrow(42.dp, 9.dp, 13.5f),
     /** The darkroom's steps. */
     Steps(38.dp, 15.dp, 13.5f),
+    Workbench(44.dp, 2.dp, 13f),
     /** Inside a small glass capsule of its own (the camera's mode and lens). */
     Capsule(34.dp, 12.dp, 12.5f),
 }
@@ -368,7 +370,10 @@ fun SettingRow(title: String, detail: String, modifier: Modifier = Modifier, end
 
 /** One line to type into: a name. */
 @Composable
-fun TextEntry(value: String, onChange: (String) -> Unit, hint: String, onDone: () -> Unit, modifier: Modifier = Modifier) {
+fun TextEntry(
+    value: String, onChange: (String) -> Unit, hint: String, onDone: () -> Unit,
+    modifier: Modifier = Modifier, keyboardType: KeyboardType = KeyboardType.Text,
+) {
     val shape = RoundedCornerShape(14.dp)
     Box(
         modifier
@@ -387,7 +392,7 @@ fun TextEntry(value: String, onChange: (String) -> Unit, hint: String, onDone: (
             singleLine = true,
             textStyle = Type.body.copy(color = Ink.GlassText),
             cursorBrush = SolidColor(Ink.Accent),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { onDone() }),
             modifier = Modifier.fillMaxWidth(),
         )

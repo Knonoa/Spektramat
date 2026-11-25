@@ -3,6 +3,7 @@ package com.spektra.latent.camera
 import android.Manifest
 import android.content.ContentUris
 import android.provider.MediaStore
+import com.spektra.latent.model.Format
 import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
 import android.view.TextureView
@@ -78,11 +79,14 @@ class CameraPhotoRouteTest {
             val before = rig.previewFrames
             instrument.runOnMainSync { rig.change(rig.look.copy(filterY = rig.look.filterY + 5f)) }
             waitFor(60_000) { rig.previewLutReady && rig.previewFrames > before + 3 }
+            instrument.runOnMainSync { rig.pick135Gate(true) }
+            waitFor(60_000) { rig.previewLutReady }
+            assertTrue(rig.look.format == Format.XPAN.id && rig.look.aspect == "65:24")
             // File the same untouched JPEG that a platform/system camera hands
             // back. Hardware ImageCapture itself is validated on a real phone:
             // this AVD's EmulatedFakeCam crashes inside its JPEG encoder.
             val capture = File(app.cacheDir, "camera-route-${System.nanoTime()}.jpg")
-            val pixels = Bitmap.createBitmap(32, 24, Bitmap.Config.ARGB_8888).apply { eraseColor(0xff806040.toInt()) }
+            val pixels = Bitmap.createBitmap(260, 195, Bitmap.Config.ARGB_8888).apply { eraseColor(0xff806040.toInt()) }
             try { capture.outputStream().use { assertTrue(pixels.compress(Bitmap.CompressFormat.JPEG, 97, it)) } }
             finally { pixels.recycle() }
             val originalBytes = capture.readBytes()
@@ -111,6 +115,12 @@ class CameraPhotoRouteTest {
             assertTrue("The camera original should be printed automatically: ${job.state}", printed?.inGallery == true)
             printed?.let { app.contentResolver.delete(it.uri, null, null) }
             assertTrue(!frame.raw)
+            assertTrue(frame.width == 260 && frame.height == 195)
+            assertTrue(frame.look.format == Format.XPAN.id && frame.look.aspect == "65:24")
+            assertTrue("XPan crop is applied only to the background print",
+                printed?.width == 260 && printed.height == 96)
+            instrument.runOnMainSync { rig.pick135Gate(false) }
+            assertTrue(rig.look.format == Format.F135.id && rig.look.aspect == "3:2")
             instrument.runOnMainSync { rig.switchMode(Mode.Video) }
             waitFor(60_000) { rig.mode == Mode.Video && rig.previewLutReady && rig.previewFrames > 2 }
             assertTrue(rig.status == RigStatus.Running)

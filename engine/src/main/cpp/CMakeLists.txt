@@ -26,6 +26,7 @@ find_package(ZLIB REQUIRED)
 set(zlib ON CACHE BOOL "" FORCE)
 add_subdirectory(third_party/libtiff)
 set_target_properties(tiff PROPERTIES POSITION_INDEPENDENT_CODE ON)
+add_subdirectory(third_party/hdr)
 
 add_library(latent SHARED
         lt_tables.cpp
@@ -36,6 +37,7 @@ add_library(latent SHARED
         cam16.cpp
         engine_image.cpp
         raster_precision.cpp
+        hdr_jpeg.cpp
         raw_decode.cpp
         raw_libraw.cpp
         dng_opcodes.cpp
@@ -49,6 +51,7 @@ target_include_directories(latent PRIVATE
 target_link_libraries(latent
         rawlib
         spektra_lcms
+        spektra_hdr
         TIFF::tiff
         ZLIB::ZLIB
         android

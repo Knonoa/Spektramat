@@ -100,8 +100,6 @@ class Monitor(context: Context, private val library: Library, private val scope:
         if (!on) reconnect?.cancel()
     }
 
-    suspend fun pick(frameId: Long, picked: Boolean) = library.setPicked(listOf(frameId), picked)
-
     fun selectProject(id: Long) {
         if (library.rolls.value.none { it.id == id }) return
         projectId = id

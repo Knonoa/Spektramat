@@ -5,6 +5,9 @@ import com.spektra.latent.data.Frame
 import com.spektra.latent.engine.FilmEngine
 import com.spektra.latent.engine.Rebate
 import org.json.JSONObject
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.ResolverStyle
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.pow
@@ -26,7 +29,7 @@ import kotlin.math.roundToInt
 enum class Format(val id: String, val label: String, val longMm: Float, val wire: String, val roll: Boolean) {
     HALF("half", "半格", 24f, "135_half", false),
     F135("135", "135", 35f, "135", false),
-    XPAN("xpan", "XPan", 65f, "135_xpan", false),
+    XPAN("xpan", "135 · XPan", 65f, "135_xpan", false),
     F645("645", "645", 56f, "120_645", true),
     F66("6x6", "6×6", 56f, "120_6x6", true),
     F67("6x7", "6×7", 70f, "120_6x7", true),
@@ -57,9 +60,11 @@ object EdgeChoices {
         Choice("auto", "自动"), Choice(OPEN, "全开"), Choice("square", "方角"), Choice("rounded", "圆角"),
         Choice("eared", "耳形"), Choice("shouldered", "肩形"), Choice("kicked", "折角"),
     )
+    val rollGates = gates.filterNot { it.wire == OPEN }
     val holes = listOf(Choice("white", "透光"), Choice("black", "黑底"))
     val faces = listOf(Choice("lcd", "液晶"), Choice("dots", "点阵"), Choice("data", "仅数据"))
-    val orders = listOf(Choice("ymd", "年 月 日"), Choice("mdy", "月 日 年"))
+    val orders = listOf(Choice("ymd", "年 月 日"), Choice("mdy", "月 日 年"),
+        Choice("dmy", "日 月 年"), Choice("dhm", "日 时:分"))
     val placements = listOf(Choice("frame", "画面内"), Choice("rebate", "帧间"))
     val corners = listOf(Choice("br", "右下"), Choice("bl", "左下"), Choice("tr", "右上"), Choice("tl", "左上"))
 
@@ -176,11 +181,18 @@ class Shooting(
     val bias: Double? = null,
     /** Focal length as on 135 film: what a 135 data back prints. */
     val focal35: Double? = null,
+    val hour: Int? = null,
+    val minute: Int? = null,
 ) {
     /** The date as a date back writes it: no leading zeros, a two-digit year behind an apostrophe. */
     fun dateText(order: String): String {
         val yy = "'" + String.format(Locale.US, "%02d", ((year % 100) + 100) % 100)
-        return if (order == "mdy") "$month $day $yy" else "$yy $month $day"
+        return when (order) {
+            "mdy" -> "$month $day $yy"
+            "dmy" -> "$day $month $yy"
+            "dhm" -> if (hour != null && minute != null) String.format(Locale.US, "%d %02d:%02d", day, hour, minute) else ""
+            else -> "$yy $month $day"
+        }
     }
 
     /** The edge's line: shutter speed and aperture, `1/60 F1.8`; empty when the file has neither. */
@@ -200,7 +212,7 @@ class Shooting(
             return fields.joinToString(" ")
         }
 
-    fun withDate(y: Int, m: Int, d: Int) = Shooting(y, m, d, exposureTime, fNumber, program, bias, focal35)
+    fun withDate(y: Int, m: Int, d: Int) = Shooting(y, m, d, exposureTime, fNumber, program, bias, focal35, hour, minute)
 
     companion object {
         /** The longest line the imprint between frames holds: `1/250 F5.6 A +0.3 24mm`. */
@@ -221,6 +233,9 @@ class Shooting(
 
         private fun positive(v: Double): Double? = v.takeIf { it.isFinite() && it > 0 }
 
+        private val exifClock = DateTimeFormatter.ofPattern("uuuu:MM:dd HH:mm:ss", Locale.US)
+            .withResolverStyle(ResolverStyle.STRICT)
+
         /** Reads the frame's original; what EXIF does not say falls back to what the library noted at import. */
         fun of(frame: Frame): Shooting {
             val taken = Calendar.getInstance().apply { timeInMillis = frame.taken }
@@ -236,8 +251,12 @@ class Shooting(
                     ?: e.getAttributeDouble(ExifInterface.TAG_APERTURE_VALUE, Double.NaN)
                         .takeIf { it.isFinite() }?.let { positive(2.0.pow(it / 2)) }
             } ?: positive(frame.aperture)
+            // Read the camera's local clock, even when EXIF's offset differs from the phone's current zone.
+            val stamp = exif?.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
+            val clock = stamp?.let { runCatching { LocalDateTime.parse(it.trim(), exifClock) }.getOrNull() }
             return Shooting(
-                year = taken.get(Calendar.YEAR), month = taken.get(Calendar.MONTH) + 1, day = taken.get(Calendar.DAY_OF_MONTH),
+                year = clock?.year ?: taken.get(Calendar.YEAR), month = clock?.monthValue ?: taken.get(Calendar.MONTH) + 1,
+                day = clock?.dayOfMonth ?: taken.get(Calendar.DAY_OF_MONTH), hour = clock?.hour, minute = clock?.minute,
                 exposureTime = time,
                 fNumber = aperture,
                 program = exif?.getAttributeInt(ExifInterface.TAG_EXPOSURE_PROGRAM, -1)?.takeIf { it > 0 },
@@ -249,7 +268,8 @@ class Shooting(
         /** Today, and nothing else: for a camera that has not taken the picture yet. */
         fun today(): Shooting {
             val now = Calendar.getInstance()
-            return Shooting(now.get(Calendar.YEAR), now.get(Calendar.MONTH) + 1, now.get(Calendar.DAY_OF_MONTH))
+            return Shooting(now.get(Calendar.YEAR), now.get(Calendar.MONTH) + 1, now.get(Calendar.DAY_OF_MONTH),
+                hour = now.get(Calendar.HOUR_OF_DAY), minute = now.get(Calendar.MINUTE))
         }
     }
 }
@@ -290,6 +310,7 @@ object EdgeText {
 
 /** The shapes a picture can be cut to, written long side first. */
 object Aspects {
+    const val XPAN = "65:24"
     class Aspect(val id: String, val long: Float, val short: Float, val note: String)
 
     val all = listOf(
@@ -299,7 +320,7 @@ object Aspects {
         Aspect("5:4", 5f, 4f, "6×7 · 4×5"),
         Aspect("1:1", 1f, 1f, "6×6"),
         Aspect("16:9", 16f, 9f, "宽银幕"),
-        Aspect("65:24", 65f, 24f, "XPan"),
+        Aspect(XPAN, 65f, 24f, "XPan"),
     )
 
     fun valid(id: String?): String = all.firstOrNull { it.id == id }?.id ?: ""

@@ -61,7 +61,7 @@ class DeliveryWorkflowTest {
         }
     }
 
-    @Test fun tetherCaptureSelectionAndDeliveryUseTheArchivedOriginal() = runBlocking {
+    @Test fun tetherCaptureAndDeliveryUseTheArchivedOriginal() = runBlocking {
         val ready = startup()
         val project = ready.library.createProject("delivery-instrumentation-${UUID.randomUUID()}")
         val source = File(app.cacheDir, "${UUID.randomUUID()}.jpg")
@@ -97,12 +97,7 @@ class DeliveryWorkflowTest {
             withContext(Dispatchers.Main) { monitor.disconnect() }
             assertArrayEquals(bytes, shot.file.readBytes())
             assertEquals(look.exposure, shot.look.exposure, 0f)
-            monitor.pick(shot.id, true)
-            val picked = ready.library.frame(shot.id)!!
-            assertTrue(picked.picked)
-            assertEquals(shot.revision, picked.revision)
-            assertTrue(Library(app).let { it.load(); it.frame(picked.id)?.picked == true })
-            val contact = ContactSheet.export(app, "Delivery Test", listOf(picked)) {}
+            val contact = ContactSheet.export(app, "Delivery Test", listOf(shot)) {}
             assertNull(contact.error)
             val page = contact.pages.single()
             if (page.inGallery) gallery += page.uri
@@ -115,7 +110,7 @@ class DeliveryWorkflowTest {
             prefs.edit().remove("orders").commit()
             val print = withContext(Dispatchers.Main) {
                 desk = PrintDesk(app, scope, ready.library)
-                desk.order(picked, picked.look, 80, PrintFormat.PNG, checkHighlights = true, batch = "delivery-test").also { order = it }
+                desk.order(shot, shot.look, 80, PrintFormat.PNG, checkHighlights = true, batch = "delivery-test").also { order = it }
             }
             withTimeout(50_000) { while (withContext(Dispatchers.Main) { print.active }) delay(50) }
             val done = withContext(Dispatchers.Main) { print.state as PrintJob.State.Done }

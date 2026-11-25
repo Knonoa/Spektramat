@@ -15,7 +15,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,7 +34,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -46,6 +44,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,7 +67,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
@@ -134,7 +132,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** The places a look can be changed, from scene corrections to the film and enlarger. */
-private enum class Step(val title: String) { Tone("调节"), Film("胶片"), Creative("创意"), Texture("质感"), Print("放大机"), Edge("片边") }
+private enum class Step(val title: String) { Tone("调节"), Film("胶片"), Creative("创意"), Edge("片边") }
 
 /**
  * The darkroom: what the lab's workbench shows once there is a photograph on
@@ -169,25 +167,31 @@ fun Darkroom(
     val scope = rememberCoroutineScope()
     val shell = LocalShell.current
     val overlays = LocalOverlays.current
-    val density = LocalDensity.current
     val reduced = LocalReducedMotion.current
     val prefs = remember { context.getSharedPreferences("appearance", 0) }
 
-    var step by remember {
+    var step by rememberSaveable {
         mutableStateOf(when (val stored = prefs.getString("step", "Film")) {
             "Date" -> Step.Edge
             "Finish" -> Step.Tone
+            "Texture", "Print" -> Step.Film
             else -> runCatching { Step.valueOf(stored ?: "Film") }.getOrDefault(Step.Film)
         })
     }
+    fun selectStep(next: Step) {
+        step = next
+        prefs.edit().putString("step", next.name).apply()
+    }
+    var filmDetails by rememberSaveable { mutableStateOf<String?>(null) }
     val state = remember(frame.id) { DarkroomState(context, library, frame, scope, initialAdjustmentsOnly = step == Step.Tone) }
     val creativeSources = remember(context) { CreativeSource(context) }
     var composingLayer by remember(frame.id) { mutableStateOf<String?>(null) }
     var importingLayers by remember(frame.id) { mutableStateOf(false) }
     DisposableEffect(state) { onDispose { state.dispose() } }
-    var collapsed by remember { mutableStateOf(false) }
+    var collapsed by rememberSaveable { mutableStateOf(false) }
     var histogram by remember { mutableStateOf(prefs.getBoolean("histogram", true)) }
-    var warning by remember { mutableStateOf(prefs.getBoolean(HIGHLIGHT_PREF, false)) }
+    val exportWarning = prefs.getBoolean(HIGHLIGHT_PREF, false)
+    var warning by rememberSaveable { mutableStateOf(false) }
     var format by remember { mutableStateOf(PrintFormat.JPEG) }
     var ordering by remember { mutableStateOf(false) }
     var keeping by remember { mutableStateOf(false) }
@@ -202,7 +206,7 @@ fun Darkroom(
     LaunchedEffect(state, warning, format, step, printing) {
         state.setHighlightWarning(format.takeIf { warning && step != Step.Tone && !printing })
     }
-    LaunchedEffect(state, step, printing) { state.previewActivity(step == Step.Film || step == Step.Print, printing) }
+    LaunchedEffect(state, step, printing) { state.previewActivity(step == Step.Film, printing) }
     LaunchedEffect(job?.id, run?.over) {
         val done = job
         if (run != null && run.over && done != null) {
@@ -234,7 +238,8 @@ fun Darkroom(
         val safeRight = rightInset()
         val contentWidth = (maxWidth - shell.insetLeft - safeLeft - safeRight).coerceAtLeast(0.dp)
         val wide = contentWidth >= 840.dp || maxWidth > maxHeight
-        val trayWidth = (contentWidth * .38f).coerceIn(minOf(240.dp, contentWidth * .45f), 396.dp)
+        val shortWide = wide && maxHeight < 420.dp
+        val trayWidth = (contentWidth * (if (shortWide) .34f else .37f)).coerceIn(minOf(240.dp, contentWidth * .42f), 380.dp)
         val trayHeight by animateDpAsState(
             if (collapsed) 84.dp else min(maxHeight.value * .43f, 396f).dp,
             tween(if (reduced) 0 else 500, easing = Motion.Ease), label = "tray",
@@ -245,7 +250,7 @@ fun Darkroom(
         val side = if (wide) 12.dp else 16.dp
         val footBottom = if (wide) 14.dp else 2.dp
         val stageTop = if (collapsed) WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding() + 8.dp else top + 2.dp
-        val stageFoot = if (collapsed) 8.dp else footBottom + 58.dp
+        val stageFoot = if (collapsed || (shortWide && !printing)) 8.dp else footBottom + 58.dp
         val proof = state.proof
 
         GlassPage(
@@ -289,14 +294,13 @@ fun Darkroom(
                         }, on = histogram)
                         if (step != Step.Tone) IconButton(Glyph.Sun, if (warning) "关闭高光警告" else "启用高光警告", {
                             warning = !warning
-                            prefs.edit().putBoolean(HIGHLIGHT_PREF, warning).apply()
                         }, on = warning)
                         Btn("冲印", { ordering = true }, Modifier.padding(horizontal = 2.dp), BtnKind.Key, BtnSize.Bar, enabled = state.ready && !printing)
                     },
                 )
 
                 // ---- under the photograph: the bench, and what this photograph is; while a print runs, its progress
-                if (!collapsed) Box(
+                if (!collapsed && (!shortWide || printing)) Box(
                     Modifier
                         .align(Alignment.BottomStart)
                         .padding(start = shell.insetLeft + safeLeft + side, end = safeRight + stageRight + side, bottom = stageBottom + footBottom)
@@ -309,8 +313,7 @@ fun Darkroom(
                 }
 
                 // ---- the tray: the steps, and the settings of the step that is open
-                val body = remember(step) { ScrollState(0) }
-                val rail = rememberScrollState()
+                val body = remember(step, filmDetails) { ScrollState(0) }
                 if (!wide || !collapsed) Box(
                     (if (wide) Modifier.align(Alignment.TopEnd).padding(top = top, end = GAP + safeRight, bottom = GAP + safe).width(trayWidth).fillMaxHeight()
                     else Modifier.align(Alignment.BottomCenter).padding(start = 8.dp + safeLeft, end = 8.dp + safeRight, bottom = 8.dp + safe).fillMaxWidth().height(trayHeight))
@@ -319,46 +322,37 @@ fun Darkroom(
                         .pointerInput(Unit) { },
                 ) {
                     Column(Modifier.fillMaxSize()) {
-                        if (!wide) Grab(collapsed) { collapsed = !collapsed }
-                        Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, bottom = 10.dp, top = if (wide) 10.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
-                            var viewport by remember { mutableStateOf(0) }
-                            Box(
-                                Modifier
-                                    .weight(1f)
-                                    .clip(CircleShape)
-                                    // the row of steps fades out at the right: there are more than fit
-                                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                                    .drawWithContent {
-                                        viewport = size.width.toInt()
-                                        drawContent()
-                                        drawRect(
-                                            Brush.horizontalGradient(0f to Color.Black, 1f to Color.Transparent, startX = size.width - 26.dp.toPx(), endX = size.width),
-                                            blendMode = BlendMode.DstIn,
-                                        )
-                                    }
-                                    .horizontalScroll(rail),
-                            ) {
-                                Seg(
-                                    Step.entries.map { Opt(it.name, it.title) }, step.name,
-                                    {
-                                        step = Step.valueOf(it)
-                                        collapsed = false
-                                        prefs.edit().putString("step", it).apply()
-                                    },
-                                    style = SegStyle.Steps,
-                                    // keep the chosen step in view inside its rail
-                                    onChosenAt = { chosen -> scope.launch { rail.animateScrollTo((chosen.center.x - viewport / 2f).roundToInt().coerceAtLeast(0)) } },
-                                )
-                            }
+                        if (!collapsed || wide) Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             IconButton(Glyph.Undo, "撤销", state::undo, enabled = state.canUndo, size = 40.dp)
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                if (!wide) Grab(false) { collapsed = true }
+                                else if (shortWide && !printing) Foot(state, frame, frames, onFrame, onImport, Modifier.height(44.dp).fillMaxWidth(), compact = true)
+                            }
                             IconButton(Glyph.Redo, "重做", state::redo, enabled = state.canRedo, size = 40.dp)
-                        }
+                        } else Grab(true) { collapsed = false }
+                        Seg(
+                            Step.entries.map { Opt(it.name, it.title) }, step.name,
+                            { filmDetails = null; selectStep(Step.valueOf(it)); collapsed = false },
+                            Modifier.fillMaxWidth().padding(horizontal = 8.dp), style = SegStyle.Workbench, block = true,
+                        )
                         Hairline()
                         Column(Modifier.weight(1f).verticalScroll(body).padding(start = TRAY_PAD, end = TRAY_PAD, top = 2.dp, bottom = 20.dp)) {
                             CtlColumn(Modifier.fillMaxWidth()) {
                                 when (step) {
                                     Step.Tone -> TonePanel(state)
-                                    Step.Film -> FilmPanel(state, frame, saved, onKeep = { keeping = true }, workbench = true)
+                                    Step.Film -> {
+                                        if (filmDetails == "format") {
+                                            FilmFormatControl(state)
+                                            Btn("返回胶片型号", { filmDetails = null }, size = BtnSize.Small)
+                                        } else {
+                                            FilmPanel(state, frame, saved, onKeep = { keeping = true }, workbench = true)
+                                            DetailGroup("质感", state.look.grain != 100f || state.look.halation != 100f || state.look.interLayer != 100f) { TexturePanel(state) }
+                                            DetailGroup("放大机", state.look.scan || state.look.printExposure != 0f || state.look.filterY != 0f ||
+                                                state.look.filterM != 0f || state.look.glare != 100f || state.look.whitePoint != Look().whitePoint) { PrintPanel(state, frame) }
+                                        }
+                                    }
                                     Step.Creative -> CreativePanel(state, frame, importingLayers, composingLayer, {
                                         composingLayer = it
                                         if (it != null) { state.compare(false); state.fit() }
@@ -384,9 +378,7 @@ fun Darkroom(
                                             }
                                         }
                                     }, creativeSources::thumbnail)
-                                    Step.Texture -> TexturePanel(state)
-                                    Step.Print -> PrintPanel(state, frame)
-                                    Step.Edge -> EdgePanel(state, state.shooting)
+                                    Step.Edge -> EdgePanel(state, state.shooting, onFormat = { filmDetails = "format"; selectStep(Step.Film) })
                                 }
                             }
                         }
@@ -413,7 +405,7 @@ fun Darkroom(
                 state.compare(false)
                 state.fit()
                 library.frame(frame.id)?.let {
-                    prints.order(it, state.look, edge, format, checkHighlights = warning).animation.attached = true
+                    prints.order(it, state.look, edge, format, checkHighlights = exportWarning).animation.attached = true
                 }
             }, Modifier.weight(1f), BtnKind.Key)
         },
@@ -430,8 +422,7 @@ fun Darkroom(
                 Seg(sizes.map { Opt(it.toString(), if (it == native) "原尺寸" else it.toString()) }, edge.toString(), { edge = it.toInt() }, Modifier.fillMaxWidth(), block = true)
             }
             Ctl("文件") { PrintFormatPicker(format) { format = it } }
-            if (warning) Txt(state.highlights?.label(format) ?: if (step == Step.Tone) "导出时将检查成片高光，请在冲印队列查看报告。"
-                else "精确校样正在检查高光；最终以冲印队列的报告为准。",
+            if (exportWarning) Txt(state.highlights?.label(format) ?: "导出时将检查成片高光，请在冲印队列查看报告。",
                 Type.micro, color = Ink.GlassDim, maxLines = 3)
         }
     }
@@ -448,11 +439,16 @@ fun Darkroom(
             val keep = {
                 val label = name.trim()
                 if (label.isNotEmpty()) {
-                    name = ""
                     state.commit()
                     val look = state.look
-                    scope.launch { recipes.save(label, look) }
-                    overlays?.toast("已存为配方", label)
+                    scope.launch {
+                        try {
+                            recipes.save(label, look)
+                            name = ""
+                            overlays?.toast("已存为配方", "$label · 可在项目页批量套用")
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { overlays?.toast("配方未保存", e.message ?: "请重试") }
+                    }
                 }
             }
             TextEntry(name, { name = it }, "给现在的设置起个名字", keep, Modifier.weight(1f))
@@ -511,7 +507,7 @@ private fun Grab(collapsed: Boolean, onClick: () -> Unit) {
 
 /** Under the photograph: the photographs on the bench (the one being worked on is lit), a way to add one, and what this one is. */
 @Composable
-private fun Foot(state: DarkroomState, frame: Frame, frames: List<Frame>, onFrame: (Long) -> Unit, onImport: () -> Unit, modifier: Modifier = Modifier) {
+private fun Foot(state: DarkroomState, frame: Frame, frames: List<Frame>, onFrame: (Long) -> Unit, onImport: () -> Unit, modifier: Modifier = Modifier, compact: Boolean = false) {
     val accent = Ink.Accent
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -540,7 +536,7 @@ private fun Foot(state: DarkroomState, frame: Frame, frames: List<Frame>, onFram
                 }
             }
         }
-        Column(Modifier.width(132.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (!compact) Column(Modifier.width(132.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Txt(when {
                 state.comparing -> "原图"
                 state.adjustmentsOnly -> "原图调节"

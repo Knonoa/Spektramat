@@ -3,8 +3,13 @@ package com.spektra.latent.ui
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.os.Build
 import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,19 +17,32 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.spektra.latent.data.PrintFormat
 import com.spektra.latent.data.PrintDesk
 import com.spektra.latent.data.PrintJob
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Share only the published files; transient grants also work for app-owned fallbacks. */
 internal fun sharePrints(context: Context, files: List<Pair<Uri, String>>) {
@@ -49,6 +67,7 @@ internal fun PrintQueueScreen(desk: PrintDesk) {
     val overlays = LocalOverlays.current
     var confirmClear by remember { mutableStateOf(false) }
     var cancel by remember { mutableStateOf<PrintJob?>(null) }
+    var viewing by remember { mutableStateOf<PrintJob?>(null) }
     val jobs = desk.jobs
     val (active, ended) = jobs.partition { it.active }
     val finished = ended.asReversed()
@@ -71,7 +90,7 @@ internal fun PrintQueueScreen(desk: PrintDesk) {
                     val batchAction = if (batchFiles.size > 1 && group.lastOrNull { it.state is PrintJob.State.Done }?.id == job.id) {
                         { runCatching { sharePrints(context, batchFiles) }.onFailure { overlays?.toast("无法分享这批成片", it.message ?: "") }; Unit }
                     } else null
-                    QueueRow(job, desk, { cancel = job }, {
+                    QueueRow(job, desk, { cancel = job }, { viewing = job }, {
                         runCatching { sharePrints(context, it) }.onFailure { failure -> overlays?.toast("无法分享成片", failure.message ?: "") }
                     }, batchAction, batchFiles.size)
                 }
@@ -81,6 +100,20 @@ internal fun PrintQueueScreen(desk: PrintDesk) {
             if (finished.isNotEmpty()) IconButton(Glyph.Trash, "清除已结束记录", { confirmClear = true })
         }) },
     )
+    val opened = viewing
+    val saved = (opened?.state as? PrintJob.State.Done)?.printed
+    val height = (LocalConfiguration.current.screenHeightDp * .52f).dp.coerceIn(100.dp, 480.dp)
+    Sheet(opened != null, { viewing = null }, title = when {
+        saved != null -> "查看成片"
+        opened?.strip != null -> "查看首格来源"
+        else -> "查看来源"
+    }) {
+        if (opened != null) {
+            Txt(opened.title, Type.body, maxLines = 2)
+            Gap(height = 8.dp)
+            QueuePicture(desk, opened, 1280, Modifier.fillMaxWidth().height(height), large = true)
+        }
+    }
     Sheet(confirmClear, { confirmClear = false }, title = "清除已结束的任务记录？", foot = {
         Btn("保留", { confirmClear = false }, Modifier.weight(1f))
         Btn("清除记录", { desk.clearFinished(); confirmClear = false }, Modifier.weight(1f), BtnKind.Danger)
@@ -92,7 +125,7 @@ internal fun PrintQueueScreen(desk: PrintDesk) {
 }
 
 @Composable
-private fun QueueRow(job: PrintJob, desk: PrintDesk, cancel: () -> Unit,
+private fun QueueRow(job: PrintJob, desk: PrintDesk, cancel: () -> Unit, view: () -> Unit,
                      share: (List<Pair<Uri, String>>) -> Unit, shareBatch: (() -> Unit)?, batchCount: Int) {
     val state = job.state
     val done = (state as? PrintJob.State.Done)?.printed
@@ -108,12 +141,19 @@ private fun QueueRow(job: PrintJob, desk: PrintDesk, cancel: () -> Unit,
         is PrintJob.State.Done -> "已保存 · ${state.printed.width} × ${state.printed.height}"
     }
     Column(Modifier.fillMaxWidth().glass(16.dp, shadow = false).padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Txt(job.title, Type.label, color = Ink.GlassText, maxLines = 2)
-        Txt("${job.format.label} · $progress", Type.body, color = if (state is PrintJob.State.Failed) Ink.Rec else Ink.GlassDim, maxLines = 4)
-        done?.let {
-            Txt(it.location ?: if (it.inGallery) "系统相册" else "应用内", Type.micro, color = Ink.GlassDim, maxLines = 3)
-            it.highlightReport?.let { report -> Txt(report.label(job.format), Type.micro, color = Ink.GlassDim, maxLines = 2) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            QueuePicture(desk, job, 176, Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = view))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Txt(job.title, Type.label, color = Ink.GlassText, maxLines = 2)
+                Txt("${job.format.label} · $progress", Type.body, color = if (state is PrintJob.State.Failed) Ink.Rec else Ink.GlassDim, maxLines = 4)
+                done?.let {
+                    Txt(it.location ?: if (it.inGallery) "系统相册" else "应用内", Type.micro, color = Ink.GlassDim, maxLines = 3)
+                    it.highlightReport?.let { report -> Txt(report.label(job.format), Type.micro, color = Ink.GlassDim, maxLines = 2) }
+                }
+            }
         }
+        Btn(if (done != null) "查看成片" else if (job.strip != null) "查看首格来源" else "查看来源", view,
+            kind = BtnKind.Line, size = BtnSize.Small, icon = Glyph.Album)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (job.active) {
                 if (state != PrintJob.State.Stopping) Btn("取消", cancel, kind = BtnKind.Line, size = BtnSize.Small)
@@ -125,4 +165,75 @@ private fun QueueRow(job: PrintJob, desk: PrintDesk, cancel: () -> Unit,
         }
         if (shareBatch != null) Btn("分享本批已保存的 $batchCount 张", shareBatch, size = BtnSize.Small, icon = Glyph.Share)
     }
+}
+
+/** Rows use small images. Only the opened viewer asks for a bigger decode of the saved image. */
+@Composable
+private fun QueuePicture(desk: PrintDesk, job: PrintJob, edge: Int, modifier: Modifier, large: Boolean = false) {
+    val context = LocalContext.current
+    val saved = (job.state as? PrintJob.State.Done)?.printed
+    val source = if (saved == null) desk.sourceThumbnail(job) else null
+    val photo by produceState<QueueImage>(QueueImage.Loading, job.id, saved, source, edge) {
+        value = QueueImage.Loading
+        value = withContext(Dispatchers.IO) {
+            try {
+                val bitmap = when {
+                    saved == null -> source?.let { BitmapFactory.decodeFile(it.path) }
+                    job.format == PrintFormat.DNG -> {
+                        // Check the original output still exists before displaying its companion.
+                        if (large && !canOpenQueueOutput(context, saved.uri)) return@withContext QueueImage.Unavailable
+                        val preview = desk.outputPreview(job)
+                        if (preview.isFile) decodeQueueImage(context, Uri.fromFile(preview), edge) else saved.preview
+                    }
+                    else -> decodeQueueImage(context, saved.uri, edge)
+                }
+                if (bitmap != null) QueueImage.Ready(bitmap.asImageBitmap())
+                else if (saved != null && job.format == PrintFormat.DNG) QueueImage.NoDngPreview else QueueImage.Unavailable
+            } catch (_: java.io.IOException) { QueueImage.Unavailable }
+            catch (_: SecurityException) { QueueImage.Unavailable }
+            catch (_: IllegalArgumentException) { QueueImage.Unavailable }
+            catch (_: OutOfMemoryError) { QueueImage.Unavailable }
+        }
+    }
+    val shown = photo
+    if (shown is QueueImage.Ready) {
+        val label = if (saved != null) "成片" else if (job.strip != null) "胶片首格来源" else "来源照片"
+        Image(shown.bitmap, label, modifier, contentScale = if (large) ContentScale.Fit else ContentScale.Crop)
+    } else Box(modifier.background(Ink.Bg3), contentAlignment = Alignment.Center) {
+        if (!large) Icon(Glyph.Album, tint = Ink.Dim, size = 21.dp)
+        else Txt(when {
+            shown is QueueImage.Loading -> "正在载入预览…"
+            saved == null -> "来源缩略图不可用"
+            shown == QueueImage.NoDngPreview -> "这张 DNG 没有可用的队列预览，可从相册或文件中打开成片。"
+            else -> "无法打开成片，文件可能已被移动或删除。"
+        }, Type.body, Modifier.padding(14.dp), color = Ink.Dim)
+    }
+}
+
+private sealed interface QueueImage {
+    data object Loading : QueueImage
+    data class Ready(val bitmap: ImageBitmap) : QueueImage
+    data object Unavailable : QueueImage
+    data object NoDngPreview : QueueImage
+}
+
+private fun canOpenQueueOutput(context: Context, uri: Uri): Boolean =
+    runCatching { context.contentResolver.openFileDescriptor(uri, "r")?.use { true } ?: false }.getOrDefault(false)
+
+private fun decodeQueueImage(context: Context, uri: Uri, edge: Int): android.graphics.Bitmap? {
+    val resolver = context.contentResolver
+    if (Build.VERSION.SDK_INT >= 28) return ImageDecoder.decodeBitmap(if (uri.scheme == "file") ImageDecoder.createSource(java.io.File(requireNotNull(uri.path)))
+        else ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        val size = info.size
+        val longest = maxOf(size.width, size.height)
+        if (longest > edge) decoder.setTargetSize((size.width.toLong() * edge / longest).toInt().coerceAtLeast(1),
+            (size.height.toLong() * edge / longest).toInt().coerceAtLeast(1))
+    }
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    var sample = 1
+    val longest = maxOf(bounds.outWidth, bounds.outHeight)
+    while (longest / sample > edge * 2) sample *= 2
+    return resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
 }
