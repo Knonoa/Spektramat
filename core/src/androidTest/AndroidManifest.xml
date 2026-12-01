@@ -2,6 +2,8 @@
 <!-- The tests of `core` run inside the real application class, as they did when it was the app module's. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application android:name="com.spektra.latent.LatentApp" android:theme="@style/Theme.Latent">
-        <activity android:name="com.spektra.latent.MainActivity" android:exported="false" />
+        <activity android:name="com.spektra.latent.MainActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|locale|layoutDirection"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>

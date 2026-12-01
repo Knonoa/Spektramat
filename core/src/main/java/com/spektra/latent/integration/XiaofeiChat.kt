@@ -26,6 +26,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -66,6 +68,8 @@ internal fun XiaofeiChat(host: Integrations, store: ProviderStore, configured: M
     var shortcuts by remember { mutableStateOf(false) }
     val config = configured.value
     val list = rememberLazyListState()
+    val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    var messageHeight by remember { mutableIntStateOf(0) }
     val editable = loaded && !progress.running && progress.phase != FilinPhase.ResumeAvailable
     val title = conversations.firstOrNull { it.id == session }?.title ?: tr(R.string.ui_0069)
     // Opening history, showing a sheet, or leaving the app does not count as reading a reply.
@@ -77,14 +81,19 @@ internal fun XiaofeiChat(host: Integrations, store: ProviderStore, configured: M
             }.collect { visible -> if (visible) host.filin.markRead() }
         }
     }
-    Box(modifier.imePadding()) {
+    // The page owns bottom insets; the floating chat's dialog already consumes them.
+    // safeDrawing includes the IME: adding its raw bottom padding after imePadding
+    // reserves the keyboard twice and can squeeze the composer out of the viewport.
+    BoxWithConstraints(modifier.then(if (navigation != null) Modifier.windowInsetsPadding(
+        WindowInsets.ime.union(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) else Modifier)) {
+        val compact = maxHeight < 280.dp
         Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Ink.Bg3, Ink.Bg)))
             .padding(start = 12.dp + if (navigation != null) leftInset() else 0.dp,
                 end = 12.dp + if (navigation != null) rightInset() else 0.dp,
-                top = if (navigation != null) topInset() else GAP + 64.dp,
-                bottom = 8.dp + if (navigation != null) bottomInset() else 0.dp)) {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth().clipToBounds(), state = list, verticalArrangement = Arrangement.spacedBy(20.dp),
-                contentPadding = PaddingValues(top = 22.dp, bottom = 12.dp)) {
+                top = (if (navigation != null) topInset() else GAP + 64.dp) - if (compact) 10.dp else 0.dp,
+                bottom = 8.dp)) {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().clipToBounds().onSizeChanged { messageHeight = it.height }, state = list, verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 20.dp),
+                contentPadding = PaddingValues(top = if (compact) 0.dp else 22.dp, bottom = if (compact) 0.dp else 12.dp)) {
                 items(progress.lines) { line ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (line.mine) Arrangement.End else Arrangement.Start) {
                         Column(Modifier.fillMaxWidth(if (line.mine) .88f else 1f)
@@ -95,7 +104,7 @@ internal fun XiaofeiChat(host: Integrations, store: ProviderStore, configured: M
                         }
                     }
                 }
-                if (progress.running || progress.phase in setOf(FilinPhase.Failed, FilinPhase.Interrupted, FilinPhase.ResumeAvailable)) item {
+                if (progress.detail.isNotBlank() && (progress.running || progress.phase in setOf(FilinPhase.Failed, FilinPhase.Interrupted, FilinPhase.ResumeAvailable))) item {
                     Txt(progress.detail, Type.label, color = Ink.Dim, maxLines = 5)
                 }
                 if (progress.steps.isNotEmpty()) item {
@@ -105,11 +114,11 @@ internal fun XiaofeiChat(host: Integrations, store: ProviderStore, configured: M
                         Type.label, Modifier.padding(top = 8.dp), maxLines = 3) }
                 }
             }
-            LaunchedEffect(session, progress.lines.size, progress.lines.lastOrNull()?.text) {
-                if (list.layoutInfo.totalItemsCount > 0) list.animateScrollToItem(list.layoutInfo.totalItemsCount - 1)
+            LaunchedEffect(session, progress.lines.size, progress.lines.lastOrNull()?.text, keyboardVisible, messageHeight) {
+                if (list.layoutInfo.totalItemsCount > 0) list.scrollToItem(list.layoutInfo.totalItemsCount - 1)
             }
-            if (!enabled) Btn(tr(R.string.ui_0075), { host.setAgentEnabled(true) }, kind = BtnKind.Key, size = BtnSize.Small)
-            else if (engine.phase != DshPhase.Ready && !progress.running) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (!enabled && !compact) Btn(tr(R.string.ui_0075), { host.setAgentEnabled(true) }, kind = BtnKind.Key, size = BtnSize.Small)
+            else if (enabled && engine.phase != DshPhase.Ready && !progress.running && !compact) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Txt(engine.detail, Type.label, Modifier.weight(1f), color = Ink.Dim, maxLines = 2)
                 if (engine.phase == DshPhase.Failed) Btn(tr(R.string.ui_0033), host.app.dsh::warm, size = BtnSize.Small)
             }
@@ -119,20 +128,20 @@ internal fun XiaofeiChat(host: Integrations, store: ProviderStore, configured: M
             }
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Ink.CardHi)
                 .border(1.dp, Ink.Line, RoundedCornerShape(28.dp)).padding(5.dp), verticalAlignment = Alignment.Bottom) {
-                ChatIcon(Glyph.Plus, tr(R.string.ui_0078), { shortcuts = true })
+                ChatIcon(Glyph.Plus, tr(R.string.ui_0078), { shortcuts = true }, compact = compact)
                 val placeholder = when {
                     !enabled -> tr(R.string.ui_0079)
                     config.key.isBlank() -> tr(R.string.ui_0080)
                     engine.phase != DshPhase.Ready -> tr(R.string.ui_0081)
                     else -> tr(R.string.ui_0082)
                 }
-                BasicTextField(draft, { draft = it.take(4000) }, Modifier.weight(1f).heightIn(min = 46.dp, max = 130.dp)
-                    .padding(horizontal = 9.dp, vertical = 13.dp).semantics { contentDescription = tr(R.string.ui_0082) },
-                    textStyle = Type.body.copy(color = Ink.Text), cursorBrush = SolidColor(Ink.Accent), maxLines = 5,
-                    decorationBox = { inner -> Box { if (draft.isEmpty()) Txt(placeholder, Type.body, color = Ink.Faint, maxLines = 2); inner() } })
-                if (progress.running) ChatIcon(Glyph.Stop, tr(R.string.ui_0083), host.filin::stop, enabled = progress.phase != FilinPhase.Stopping, accent = true)
+                BasicTextField(draft, { draft = it.take(4000) }, Modifier.weight(1f).heightIn(min = if (compact) 36.dp else 46.dp, max = if (compact) 36.dp else 130.dp)
+                    .padding(horizontal = 9.dp, vertical = if (compact) 8.dp else 13.dp).semantics { contentDescription = tr(R.string.ui_0082) },
+                    textStyle = Type.body.copy(color = Ink.Text), cursorBrush = SolidColor(Ink.Accent), maxLines = if (compact) 1 else 5,
+                    decorationBox = { inner -> Box { if (draft.isEmpty()) Txt(placeholder, Type.body, color = Ink.Faint, maxLines = if (compact) 1 else 2); inner() } })
+                if (progress.running) ChatIcon(Glyph.Stop, tr(R.string.ui_0083), host.filin::stop, enabled = progress.phase != FilinPhase.Stopping, accent = true, compact = compact)
                 else ChatIcon(Glyph.Send, tr(R.string.ui_0084), { if (host.filin.submit(config, draft.trim())) draft = "" }, accent = true,
-                    enabled = editable && enabled && engine.phase == DshPhase.Ready && config.key.isNotBlank() && draft.isNotBlank())
+                    enabled = editable && enabled && engine.phase == DshPhase.Ready && config.key.isNotBlank() && draft.isNotBlank(), compact = compact)
             }
         }
         ChatTopBar(title, config.model, progress.running,
@@ -193,9 +202,9 @@ private fun ChatTopBar(title: String, model: String, running: Boolean, awaitingA
 }
 
 @Composable
-private fun ChatIcon(glyph: Glyph, label: String, action: () -> Unit, enabled: Boolean = true, accent: Boolean = false) {
+private fun ChatIcon(glyph: Glyph, label: String, action: () -> Unit, enabled: Boolean = true, accent: Boolean = false, compact: Boolean = false) {
     IconButton(glyph, label, action, Modifier.background(if (accent) Ink.AccentSoft else Ink.CardHi, CircleShape),
-        enabled = enabled, tint = if (accent) Ink.Accent else Ink.Text, size = 46.dp)
+        enabled = enabled, tint = if (accent) Ink.Accent else Ink.Text, size = if (compact) 36.dp else 46.dp)
 }
 
 @Composable

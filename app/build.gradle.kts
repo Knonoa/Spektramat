@@ -43,8 +43,8 @@ android {
         minSdk = 26
         targetSdk = if (filinRuntimeDir == null) 35 else 28
         manifestPlaceholders["legacyReadMaxSdk"] = if (filinRuntimeDir == null) 32 else 99
-        versionCode = 6
-        versionName = "0.1.0-preview.5"
+        versionCode = 7
+        versionName = "0.1.0-preview.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += if (filinRuntimeDir == null) listOf("arm64-v8a", "x86_64") else filinAbis

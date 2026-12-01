@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -136,7 +137,7 @@ private fun CompanionBubble(host: Integrations, store: ProviderStore, configured
         conversations.firstOrNull { it.id == session }?.unread == true)
     if (enabled && !shell.navOpen) {
         // the ball lives in the room the system bars leave, and below the bar of the app itself
-        Box(Modifier.fillMaxSize().imePadding().padding(start = leftInset(), top = topInset(), end = rightInset(), bottom = bottomInset())) {
+        Box(Modifier.fillMaxSize().safeDrawingPadding().padding(top = GAP + 54.dp + 10.dp)) {
             FilinBall(Modifier.fillMaxSize(), mood, visible = panel.value == Panel.Closed || pending != null, place = petPlace.value,
                 onPlace = { petPlace.value = it; places.save(it) },
                 onTap = { if (page != "xiaofei") panel.value = Panel.Chat }, signal = signal)
@@ -144,10 +145,12 @@ private fun CompanionBubble(host: Integrations, store: ProviderStore, configured
     }
     val open = panel.value.takeUnless { !enabled && it == Panel.Chat } ?: Panel.Closed
     if (open == Panel.Chat && pending == null) {
-        Dialog(onDismissRequest = { panel.value = Panel.Closed }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            // Stay in the activity window so its IME insets resize the overlay as
+            // well as the page. A platform Dialog pans on the runtime's target SDK.
+            BackHandler { panel.value = Panel.Closed }
             val chatOverlays = remember { Overlays() }
             CompositionLocalProvider(LocalOverlays provides chatOverlays) {
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().background(Ink.Scrim)) {
             BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()
                 .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { panel.value = Panel.Closed }
                 .padding(16.dp), contentAlignment = Alignment.Center) {
@@ -157,9 +160,8 @@ private fun CompanionBubble(host: Integrations, store: ProviderStore, configured
                     .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {},
                     openProvider = { panel.value = Panel.Provider })
             }
-            // A dialog is a separate window: keep the same draggable pet above its chat,
-            // rather than reserving a row in the message layout.
-            Box(Modifier.fillMaxSize().imePadding().padding(start = leftInset(), top = topInset(), end = rightInset(), bottom = bottomInset())) {
+            // Keep the same draggable pet above the chat.
+            Box(Modifier.fillMaxSize().safeDrawingPadding().padding(top = GAP + 54.dp + 10.dp)) {
                 FilinBall(Modifier.fillMaxSize(), mood, visible = enabled, place = petPlace.value,
                     onPlace = { petPlace.value = it; places.save(it) },
                     onTap = { panel.value = Panel.Closed }, signal = signal)
@@ -167,7 +169,6 @@ private fun CompanionBubble(host: Integrations, store: ProviderStore, configured
             OverlayHost(chatOverlays)
             }
             }
-        }
     }
     DialogCard(open != Panel.Closed && open != Panel.Chat && pending == null, { panel.value = Panel.Closed }, when (open) {
         Panel.Chat -> tr(R.string.ui_0031); Panel.Provider -> tr(R.string.ui_0021); Panel.Mcp -> tr(R.string.ui_0032); Panel.Extensions -> tr(R.string.ui_0029); else -> ""
