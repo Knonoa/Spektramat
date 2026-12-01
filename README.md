@@ -99,7 +99,7 @@ LUT 外观是颜色查找表形式的型号，排在胶片之后，卡片右下�
 
 需要 **Android 8.0+、OpenGL ES 3.0**；当前包含 `arm64-v8a` 与 `x86_64`，不包含 32 位 ARM。
 
-1. 在 [Release 的 Assets](https://github.com/Knonoa/Spektramat/releases) 下载并安装 **`Spektramat-v0.1.0-preview.5.apk`**。已有预览版可在侧边栏「检查更新」直接覆盖安装，无需卸载。
+1. 在 [Release 的 Assets](https://github.com/Knonoa/Spektramat/releases) 下载并安装 **`Spektramat-v0.1.0-preview.6.apk`**。已有预览版可在侧边栏「检查更新」直接覆盖安装，无需卸载。
 2. 进入「冲印室」，从相册、文件或其他应用导入照片。支持 JPEG、8/16 位 PNG、WebP、兼容的 TIFF 与 RAW；HEIC／HEIF 和 AVIF 通过原生解码支持普通 SDR、10/12 位 SDR、PQ、HLG 及受支持的增益图。支持带 Adobe XMP 或 ISO 21496-1 增益图的 HDR JPEG 和 16 位 PQ／HLG PNG。工作台使用低分辨率浮点代理，冲印回读原文件，不在导入时裁切浮点高光与阴影。JPEG 导出为 8 位 SDR、PNG 为 16 位；需要保留冲印后的浮点范围可选 DNG。支持范围、已验证格式及限制见 [HDR 测试记录](docs/hdr-support.zh-CN.md)。
 3. 依次调整 **调节 → 胶片 → 创意（可选）→ 片边**，点「冲印」选择尺寸和 JPEG（默认）、PNG 或 DNG 格式。
 
@@ -110,7 +110,7 @@ Android 10 及以上通过 MediaStore 保存到 `Pictures/Spektramat`，JPEG／P
 <details>
 <summary>发布版身份与兼容性</summary>
 
-当前发布 **preview.5** 沿用之前预览版的包名与签名：应用 ID `com.spektra.latent.dev`，应用内版本 `0.1.0-preview.5-dev`，版本代码 `6`，支持保留照片、配方、设置及对话覆盖更新。正式包 `com.spektra.latent` 是另一独立安装，数据不会自动互通；本次发布的 APK 面向原预览版更新。
+当前发布 **preview.6** 沿用之前预览版的包名与签名：应用 ID `com.spektra.latent.dev`，应用内版本 `0.1.0-preview.6-dev`，版本代码 `7`，支持保留照片、配方、设置及对话覆盖更新。正式包 `com.spektra.latent` 是另一独立安装，数据不会自动互通；本次发布的 APK 面向原预览版更新。
 
 Android 模拟器已覆盖照片精度、曝光、代理、GPU 及后台队列。OnePlus 7 Pro 已验证 JPEG 原片先入库，并在允许完全后台行为后息屏完成冲印；硬件 RAW 拍摄、视频编码和 Sony USB 联机仍需更多真机验证。完整处理需要计算时间和内存；部分上游高级参数、自定义色彩空间与光源尚无界面入口。处理保持 float32；DNG 直接保存线性浮点样本，不经 F16 显示缓冲；JPEG／PNG 只在最终编码时转换为各自的文件范围和位深。没有可靠保精度解码器的输入格式会明确报错。
 

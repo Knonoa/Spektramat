@@ -99,7 +99,7 @@ See the [workbench preview implementation record](docs/工作台快速预览实�
 
 Requires **Android 8.0+ and OpenGL ES 3.0**. Current builds include `arm64-v8a` and `x86_64`, without 32-bit ARM.
 
-1. Download and install **`Spektramat-v0.1.0-preview.5.apk`** from the [Release Assets](https://github.com/Knonoa/Spektramat/releases). Existing preview users can use Check for Updates in the sidebar and install in place without uninstalling.
+1. Download and install **`Spektramat-v0.1.0-preview.6.apk`** from the [Release Assets](https://github.com/Knonoa/Spektramat/releases). Existing preview users can use Check for Updates in the sidebar and install in place without uninstalling.
 2. Open “冲印室” (Darkroom) and import from the gallery, files or another app. JPEG, 8/16-bit PNG, WebP, supported TIFF and RAW are accepted. Native HEIC/HEIF and AVIF decoding supports standard SDR, 10/12-bit SDR, PQ, HLG and supported gain maps. HDR JPEGs with Adobe XMP or ISO 21496-1 gain maps and 16-bit PQ/HLG PNG are also supported. The workbench uses a small floating-point proxy; printing reads the full-size original, preserving floating-point highlights and shadows on import. JPEG output is 8-bit SDR and PNG is 16-bit; choose DNG to retain floating-point output. See the [HDR test report](docs/hdr-support.zh-CN.md) for verified formats and limitations.
 3. Work through **调节 → 胶片 → 创意（可选）→ 片边** (Adjustments → Film → Creative (optional) → Film Edge), then tap “冲印” (Print) to select a size and JPEG (default), PNG or DNG format.
 
@@ -110,7 +110,7 @@ On Android 10 and newer, MediaStore saves prints under `Pictures/Spektramat`. JP
 <details>
 <summary>Release identity and compatibility</summary>
 
-The current **preview.5** retains the previous preview package and signing key: application ID `com.spektra.latent.dev`, version `0.1.0-preview.5-dev`, version code `6`. It updates in place, keeping photos, recipes, settings and conversations. The stable package `com.spektra.latent` is a separate installation with independent data; this release asset is intended for existing preview users.
+The current **preview.6** retains the previous preview package and signing key: application ID `com.spektra.latent.dev`, version `0.1.0-preview.6-dev`, version code `7`. It updates in place, keeping photos, recipes, settings and conversations. The stable package `com.spektra.latent` is a separate installation with independent data; this release asset is intended for existing preview users.
 
 Photo precision, exposure, proxies, GPU rendering and the background queue were tested on Android emulators. A OnePlus 7 Pro saved the JPEG original first and completed a print with its screen off after unrestricted background battery use was enabled. Hardware RAW capture, video encoding and Sony USB tethering still need more physical-device testing. Full processing takes time and memory. Some advanced upstream parameters, custom color spaces and illuminants have no UI controls yet. Processing stays in float32. DNG stores linear floating-point samples without an F16 display buffer; JPEG and PNG convert to their file ranges and bit depths only during final encoding. Formats without a precision-preserving decoder produce an explicit error.
 
