@@ -105,13 +105,13 @@
     },
     {
       "file": "archival-recipes.json",
-      "bytes": 38674,
-      "sha256": "d2240a80e9eede703824beb6e7dce4b16f1da8db4c26b086b6407e362d858584"
+      "bytes": 36822,
+      "sha256": "5c8b097e920d5e0356f2ce53cbaad36844d868c5aabfc53e12e97acc4cae2c02"
     },
     {
       "file": "audio-v2-production.json",
-      "bytes": 11499,
-      "sha256": "a5ca37d75509fc93d47cdf08862fed99894030d97babd08fe85ea4106da83d10"
+      "bytes": 11238,
+      "sha256": "acc7e49b597b2fc234d8db3c91c7d61b632545cd0965dfb1b8d42d6c6bc426a5"
     },
     {
       "file": "camera.jpg",
@@ -120,8 +120,8 @@
     },
     {
       "file": "character-transform.json",
-      "bytes": 360,
-      "sha256": "6600bf333e6c648eb69644bebd88cb6b20db5f328fd938612ab82197291328df"
+      "bytes": 356,
+      "sha256": "b66d4e583328ea7e3ab470e9fcddd3e526664dc9de5cc25cc0b143340861e15c"
     },
     {
       "file": "cover-landscape.jpg",
@@ -150,8 +150,8 @@
     },
     {
       "file": "grsai-poster-portrait-production.json",
-      "bytes": 1040,
-      "sha256": "c8096d67ee366bb33f221eae670d66066313590ef07798f1a8e6a745fed8146d"
+      "bytes": 1009,
+      "sha256": "4e942791c20dc200a70899af3d768e12f55e1d9b65da11f57ceb28c9c7bda760"
     },
     {
       "file": "grsai-poster-portrait-stage.jpg",
@@ -160,8 +160,8 @@
     },
     {
       "file": "grsai-poster-production.json",
-      "bytes": 1062,
-      "sha256": "ac52c5cc62f99f6e8fc6367fe148a39a6b3b6504235c965b0ea108573a00d54f"
+      "bytes": 1030,
+      "sha256": "7fc164b07e27e8ccf329d33ac55f093027a2eb63d10e802b94c7d8877489bf33"
     },
     {
       "file": "grsai-poster-stage.jpg",
@@ -170,8 +170,8 @@
     },
     {
       "file": "libtv-sources.json",
-      "bytes": 2667,
-      "sha256": "7363e50848270afcfa812a0766a2dd5f44d9065e2bb6eb27be7aaf8b2e9beb0c"
+      "bytes": 2668,
+      "sha256": "d6e0aa9eb59b61b65633627e4c4eea94d06db7b1b1aa239d0aff588b93af39c7"
     },
     {
       "file": "models.jpg",
@@ -185,8 +185,8 @@
     },
     {
       "file": "pet-clips.json",
-      "bytes": 688,
-      "sha256": "3e44cffa08debc89f0c941911ef8495307666f8e41dd0b606d0a5c4d1c4cc9ed"
+      "bytes": 660,
+      "sha256": "ee68765b96f667c35095548ce0bc19cbbf0e136bb9769ff135ece8767f28c639"
     },
     {
       "file": "pet-done_cheer-0.png",
@@ -305,8 +305,8 @@
     },
     {
       "file": "sources.json",
-      "bytes": 6551,
-      "sha256": "bc11ef86cdce287335cd47a4c5c826287122e70956f91a7c53266f62f8561828"
+      "bytes": 6421,
+      "sha256": "7eba7d502270ee87bae61af049c32d8aff9bdc60d00ac2bf02c71db8b90d452e"
     },
     {
       "file": "spektramat-grsai-poster-landscape.jpg",
@@ -330,8 +330,8 @@
     },
     {
       "file": "spektramat-narration.zh-CN.srt",
-      "bytes": 668,
-      "sha256": "6a5a699a9d0d667e5f07c88883f94a8b1e80cd62c6ad319df15481ed95153a0e"
+      "bytes": 637,
+      "sha256": "85b6acd3f7f5672ddf4390012278bc96e9b6d500b505dab7f2d6f203ec60a70d"
     },
     {
       "file": "spektramat-soundtrack-v2.m4a",
