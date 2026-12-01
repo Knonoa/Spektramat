@@ -237,6 +237,8 @@ struct Group {
     std::vector<Op> ops;
     double exposure[3] = {0, 0, 0};   // raw exposure at full coverage, per layer
     double blur_mm = 0.0;
+    double glow = 0.0;
+    double leaks = 0.0;
 };
 
 // Seven segments, a b c d e f g, as the data back's LCD: glyph units, digit
@@ -1620,6 +1622,8 @@ void imprint_groups(const OverscanLayout& L, const Params& params, double frame_
     const double e = kMidGrey * std::pow(2.0, d.exposure_ev);
     for (int c = 0; c < 3; ++c) g.exposure[c] = L.date_rgb[c] * e;
     g.blur_mm = 0.015;
+    g.glow = d.glow;
+    g.leaks = d.leaks;
     const double k = std::clamp(d.size, 0.4, 3.0);
     // A face's glyphs, laid out in glyph space (x right, y up from the
     // baseline) and mapped to film mm by `place(x, y) -> (s, t)`.
@@ -1648,7 +1652,7 @@ void imprint_groups(const OverscanLayout& L, const Params& params, double frame_
                 double ss, tt;
                 place(x, y, ss, tt);
                 c.pts = {ss, tt};
-                c.size_mm = 0.36 * pitch;
+                c.size_mm = 0.44 * pitch;
                 g.ops.push_back(c);
             } else {
                 Op q;
@@ -1746,7 +1750,7 @@ void imprint_groups(const OverscanLayout& L, const Params& params, double frame_
                 else { ss = fh - tf; tt = sf; }       // picture x = across - t, y = s
             });
         };
-        const double h_date = (d.style == "dots" ? 0.95 : 1.3) * k;
+        const double h_date = 1.3 * k;
         if (!date_text.empty()) in_frame(date_text, d.style, h_date, 0.0);
         if (d.data_in_frame && !data_drawn && !data_text.empty())
             in_frame(data_text, "data", 0.62 * k, date_text.empty() ? 0.0 : h_date + 0.45 * k);
@@ -1845,7 +1849,9 @@ bool rasterise(const OverscanLayout& L, const Group& g, std::vector<float>& cov,
     // Android: an empty group (a stock that prints nothing on one band) has no
     // box; converting its +-1e30 to int was undefined behaviour (UBSan).
     if (!(xmax >= xmin) || !(ymax >= ymin)) return false;
-    const double pad = 3.0 + 3.0 * g.blur_mm / L.px;
+    const double effect_mm = std::max(g.glow > 0 ? 0.10 + 0.14 * g.glow : 0.0,
+                                      g.leaks > 0 ? 0.28 + 0.40 * g.leaks : 0.0);
+    const double pad = 3.0 + 3.0 * std::max(g.blur_mm, effect_mm) / L.px;
     const double cw = double(L.canvas_w), chh = double(L.canvas_h);
     x0 = int(std::clamp(std::floor(xmin - pad), 0.0, cw));
     y0 = int(std::clamp(std::floor(ymin - pad), 0.0, chh));
@@ -1921,6 +1927,18 @@ bool rasterise(const OverscanLayout& L, const Group& g, std::vector<float>& cov,
         std::vector<float> tmp(cov.size());
         gaussian_blur_plane(cov.data(), tmp.data(), w, h, sigma);
         cov.swap(tmp);
+    }
+    // Scatter date light without softening the core glyph strokes.
+    if (g.glow > 0.0 || g.leaks > 0.0) {
+        const auto core = cov;
+        std::vector<float> halo(cov.size());
+        auto scatter = [&](double amount, double radius_mm, double gain) {
+            if (amount <= 0.0) return;
+            gaussian_blur_plane(core.data(), halo.data(), w, h, radius_mm / L.px);
+            for (size_t i = 0; i < cov.size(); ++i) cov[i] += float(amount * gain) * halo[i];
+        };
+        scatter(g.glow, 0.10 + 0.14 * g.glow, 2.5);
+        scatter(g.leaks, 0.28 + 0.40 * g.leaks, 5.0);
     }
     return true;
 }
@@ -2449,6 +2467,20 @@ void overscan_canvas(const OverscanLayout& L, const float* const frame[3], float
                 for (int c = 0; c < 3; ++c) canvas[c][i] = float(e[c]);
             }
     });
+}
+
+void overscan_display(const OverscanLayout& L, const OverscanParams& o, const DateImprintParams& d,
+                      const std::string& stock, const FontLib* fonts,
+                      const float* const frame[3], float* const canvas[3]) {
+    if (o.active) {
+        // These weights are display-linear light, rather than a film's sensitivity.
+        overscan_canvas(L, frame, canvas);
+    } else {
+        const size_t count = size_t(L.canvas_w) * L.canvas_h;
+        for (int c = 0; c < 3; ++c) std::copy(frame[c], frame[c] + count, canvas[c]);
+    }
+    overscan_imprints(L, o, d, stock, L.frame_w * L.px, L.frame_h * L.px, fonts, canvas);
+    if (o.active) overscan_light(L, canvas);
 }
 
 // (3): node_overscan's imprint half -- the groups, rasterised and added.

@@ -1,7 +1,6 @@
 package com.spektra.latent
 
 import android.content.Intent
-import android.content.res.Configuration
 import android.graphics.drawable.ColorDrawable
 import android.graphics.Color
 import android.net.Uri
@@ -15,15 +14,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import com.spektra.latent.integration.FilinService
 import com.spektra.latent.ui.Ink
 import com.spektra.latent.ui.Root
-import com.spektra.latent.ui.ThemeMode
+import com.spektra.latent.ui.adoptSavedTheme
 
+/**
+ * The shell's one activity. It sets the window up and gives the screen to the
+ * root; every page it can show belongs to a plugin.
+ */
 class MainActivity : ComponentActivity() {
     /** Pictures another app handed over, waiting for the library to take them. */
     private val incoming = mutableStateOf<List<Uri>>(emptyList())
+    private val app get() = application as LatentApp
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -32,35 +36,36 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         // the theme the person chose stands from the first frame: no dark flash before a light screen
-        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        Ink.light = ThemeMode.saved(this).light(night)
+        adoptSavedTheme(this)
         window.setBackgroundDrawable(ColorDrawable(if (Ink.light) 0xFFEDE7DA.toInt() else 0xFF08080A.toInt()))
         if (savedInstanceState == null) take(intent)
-        val app = application as LatentApp
         lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                val ready = app.startup.first { it !is Startup.Loading } as? Startup.Ready
-                if (ready?.prints?.nextWaiting() != null) app.printBackground.request()
-            }
+            repeatOnLifecycle(Lifecycle.State.RESUMED) { app.resumePrints() }
         }
         setContent {
-            Root(app = application as LatentApp, incoming = incoming.value, onIncomingTaken = { incoming.value = emptyList() })
+            Root(app = app, incoming = incoming.value, onIncomingTaken = { incoming.value = emptyList() })
         }
     }
 
     override fun onStart() {
         super.onStart()
-        (application as LatentApp).printBackground.setActivityVisible(true)
+        app.activityVisible(true)
     }
 
     override fun onStop() {
-        (application as LatentApp).printBackground.setActivityVisible(false)
+        app.activityVisible(false)
         super.onStop()
     }
 
     override fun onResume() {
         super.onResume()
-        (application as LatentApp).updates.check(manual = false)
+        com.spektra.latent.i18n.Languages.refresh()
+        app.checkForUpdate()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        com.spektra.latent.i18n.Languages.refresh()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -70,6 +75,10 @@ class MainActivity : ComponentActivity() {
 
     private fun take(intent: Intent?) {
         intent ?: return
+        if (intent.getBooleanExtra(FilinService.OPEN_CHAT, false)) {
+            intent.removeExtra(FilinService.OPEN_CHAT)
+            app.openFilinChat()
+        }
         val uris = when (intent.action) {
             Intent.ACTION_VIEW -> listOfNotNull(intent.data)
             Intent.ACTION_SEND -> listOfNotNull(stream(intent))

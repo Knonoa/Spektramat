@@ -3,13 +3,14 @@ package com.spektra.latent.engine
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ColorSpace
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
 
-/** A film stock the engine has data for. */
+/** A film stock the engine has data for, or a look that is a colour table ([lut]). */
 data class FilmStock(
     val id: String,
     val name: String,
@@ -19,13 +20,20 @@ data class FilmStock(
     val cine: Boolean,
     /** The paper (or print film) this stock is normally printed on; empty for slides. */
     val paper: String,
+    /** A .cube under assets/luts in place of a material: no material halation or paper; borders and dates are composed after color. */
+    val lut: Boolean = false,
+    /** A LUT look's own grain, as its sidecar sets it; 0 when the look has none. */
+    val lutGrain: Float = 0f,
 )
 
 data class PaperStock(val id: String, val name: String, val blackAndWhite: Boolean, val cine: Boolean)
 
-class Catalog(val films: List<FilmStock>, val papers: List<PaperStock>) {
-    fun film(id: String): FilmStock? = films.firstOrNull { it.id == id }
+class Catalog(val films: List<FilmStock>, val papers: List<PaperStock>, val luts: List<FilmStock> = emptyList()) {
+    /** The film, or the LUT look, called [id]. */
+    fun film(id: String): FilmStock? = films.firstOrNull { it.id == id } ?: luts.firstOrNull { it.id == id }
     fun paper(id: String): PaperStock? = papers.firstOrNull { it.id == id }
+    /** The films, then the LUT looks: every stock a photograph can wear. */
+    val stocks: List<FilmStock> get() = films + luts
 }
 
 /**
@@ -250,6 +258,8 @@ class Rebate(
     val dateSize: Float = 1f,
     val dateEv: Float = 3.5f,
     val dataInFrame: Boolean = true,
+    val dateLeaks: Float = 0f,
+    val dateGlow: Float = 0f,
 ) {
     /** Nothing of this reaches the negative. */
     val idle: Boolean get() = !edge && !(date && (dateText.isNotEmpty() || dataText.isNotEmpty()))
@@ -271,6 +281,7 @@ class Rebate(
     internal fun numbers() = floatArrayOf(
         if (edge) 1f else 0f, cameraSeed.toFloat(), frameSeed.toFloat(), frameNumber.toFloat(), fog, leaks, fNumber,
         if (date) 1f else 0f, dateSize, dateEv, if (dataInFrame) 1f else 0f,
+        dateLeaks, dateGlow,
     )
 }
 
@@ -298,17 +309,22 @@ data class PrintOrder(
     /** spektrafilm camera.exposure_compensation_ev for print normalization. */
     val exposureEv: Float = 0f,
     val model: PhotoModel = PhotoModel(),
+    /** How much of a LUT stock's look is taken: 0 the bare scene, 1 the whole look, up to 2 beyond it. */
+    val lutIntensity: Float = 1f,
 ) {
     init {
         require(interLayerAmount.isFinite() && interLayerAmount in 0f..1.5f) {
             "DIR amount must be between 0 and 1.5"
         }
+        require(lutIntensity.isFinite() && lutIntensity in 0f..2f) { "LUT intensity must be between 0 and 2" }
     }
 
+    /** The `Look` block the engine reads, in its order; the last float is a LUT stock's intensity. */
     internal fun floats() = floatArrayOf(
         printExposure, yShift, mShift, if (interLayer) 1f else 0f, interLayerAmount,
         if (halation) 1f else 0f, halationAmount, scatter, if (grain) 1f else 0f, grainAmount,
         if (glare) 1f else 0f, glareAmount, if (sharpen) 1f else 0f, filmFormatMm, exposureEv,
+        lutIntensity,
     )
 }
 
@@ -338,7 +354,7 @@ object FilmEngine {
         private set
 
     /** Changes whenever the pipeline contract or its spectral data changes. */
-    var renderCacheKey: String = "exact-v5-float-white-point"
+    var renderCacheKey: String = "exact-v6-lut-border-float-white-point"
         private set
 
     private var assetsChecked = false
@@ -365,7 +381,7 @@ object FilmEngine {
                 }
                 val actual = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
                 if (actual != expected) return "Spectral asset checksum mismatch"
-                renderCacheKey = "exact-v5-float-white-point-${actual.take(12)}"
+                renderCacheKey = "exact-v6-lut-border-float-white-point-${actual.take(12)}"
                 assetsChecked = true
             } catch (e: Exception) {
                 return "Cannot validate spectral assets: ${e.message}"
@@ -388,9 +404,19 @@ object FilmEngine {
                     val p = papers.getJSONObject(it)
                     PaperStock(p.getString("stock"), p.getString("name"), p.getBoolean("bw"), p.getBoolean("cine"))
                 },
+                luts = luts(o.optJSONArray("luts")),
             )
         }
         return null
+    }
+
+    /** The .cube files under assets/luts, as stocks: a look has no material behind it. */
+    private fun luts(array: JSONArray?): List<FilmStock> = List(array?.length() ?: 0) { i ->
+        val l = array!!.getJSONObject(i)
+        FilmStock(
+            l.getString("stock"), l.getString("name"), positive = false, blackAndWhite = l.optBoolean("bw", false), cine = false,
+            paper = "", lut = true, lutGrain = l.optDouble("grain", 0.0).toFloat().takeIf { it.isFinite() && it > 0f } ?: 0f,
+        )
     }
 
     fun isRaw(path: String): Boolean = Native.isRaw(path)

@@ -1359,7 +1359,7 @@ struct Engine::Impl {
         if (d.active)
             k << "|date:" << d.text << ',' << d.data_text << ',' << d.placement << ',' << d.exposure_ev << ','
               << d.style << ',' << d.size << ',' << d.corner << ',' << d.inset_x << ',' << d.inset_y << ','
-              << d.data_in_frame << (o.active ? "" : ("," + o.format));
+              << d.data_in_frame << ',' << d.leaks << ',' << d.glow << (o.active ? "" : ("," + o.format));
         return k.str();
     }
 

@@ -82,6 +82,28 @@ inline bool bake_preview_lut(spk::Engine& engine, const spk::RenderParams& param
     return true;
 }
 
+// The viewfinder cube of a stock that is a colour table: `point` takes one
+// node of the shaper's grid, scene-linear, to linear sRGB. The engine's manual
+// EV is the caller's to apply, as preview_pointwise_params has the engine do.
+inline bool bake_preview_cube_from_point(int size, const PointFn& point, VideoLut& out, std::string& error) {
+    if (size < 17 || size > 129) { error = "preview cube size must be 17..129"; return false; }
+    VideoLut result;
+    result.size = size;
+    result.rgb.resize((size_t)size * size * size * 3);
+    for (int r = 0; r < size; ++r)
+        for (int g = 0; g < size; ++g)
+            for (int b = 0; b < size; ++b) {
+                const size_t i = ((size_t)r * size * size + (size_t)g * size + b) * 3;
+                const float in[3] = {preview_unshape((float)r / (size - 1)), preview_unshape((float)g / (size - 1)),
+                                     preview_unshape((float)b / (size - 1))};
+                point(in, &result.rgb[i]);
+            }
+    for (float v : result.rgb)
+        if (!std::isfinite(v)) { error = "non-finite preview cube output"; return false; }
+    out = std::move(result);
+    return true;
+}
+
 inline double preview_meter(const float* rgb, int w, int h, const float grade[kGradeFloats],
                             const float luminance[3], const std::string& method) {
     std::vector<float> corrected((size_t)w * h * 3);

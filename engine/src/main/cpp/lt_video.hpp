@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -109,6 +110,37 @@ inline void sample_video_lut(const VideoLut& lut, const float encoded[3], float 
                                   (size_t)(base[1] + dg) * lut.size + base[2] + db) * 3;
                 for (int c = 0; c < 3; ++c) out[c] += weight * lut.rgb[i + c];
             }
+}
+
+// A stock that is a colour table (lut_stock.hpp) has no engine to sample.
+// `point` takes one graded scene-linear pixel to linear sRGB; the input grid
+// and the grade are bake_video_lut's.
+using PointFn = std::function<void(const float*, float*)>;
+
+inline bool bake_video_cube_from_point(int size, const float grade[kGradeFloats], const PointFn& point,
+                                       VideoLut& out, std::string& error) {
+    if (size < 17 || size > 129) { error = "video cube size must be 17..129"; return false; }
+    if (grade) for (int i = 0; i < kGradeFloats; ++i)
+        if (!std::isfinite(grade[i])) { error = "invalid video grade"; return false; }
+    const size_t count = (size_t)size * size * size;
+    std::vector<float> input(count * 3);
+    for (int r = 0; r < size; ++r)
+        for (int g = 0; g < size; ++g)
+            for (int b = 0; b < size; ++b) {
+                const size_t i = ((size_t)r * size * size + (size_t)g * size + b) * 3;
+                input[i] = video_decode((float)r / (size - 1));
+                input[i + 1] = video_decode((float)g / (size - 1));
+                input[i + 2] = video_decode((float)b / (size - 1));
+            }
+    if (grade) grade_image(grade, input.data(), input.data(), size, size * size);
+    VideoLut result;
+    result.size = size;
+    result.rgb.resize(count * 3);
+    for (size_t i = 0; i < count; ++i) point(&input[3 * i], &result.rgb[3 * i]);
+    for (float v : result.rgb)
+        if (!std::isfinite(v)) { error = "non-finite video cube output"; return false; }
+    out = std::move(result);
+    return true;
 }
 
 }  // namespace lt

@@ -63,6 +63,8 @@ struct DateImprintParams {
     // prints in the frame above the date, as a data back that imprints in
     // the frame (Nikon MF-28) does. The desktop engine prints no data here.
     bool data_in_frame = true;
+    double leaks = 0.0;
+    double glow = 0.0;
 };
 
 struct OverscanLayout {
@@ -171,5 +173,11 @@ void overscan_film_present(const OverscanLayout& L, float* const cmy[3]);
 
 // (5): the scan's view of the holes, on linear output RGB after sharpening.
 void overscan_light(const OverscanLayout& L, float* const rgb[3]);
+
+// Display-referred looks have no negative. Reuse the film geometry, masks,
+// lettering and date rasteriser on their linear output, without filming it again.
+void overscan_display(const OverscanLayout& L, const OverscanParams& o, const DateImprintParams& d,
+                      const std::string& stock, const FontLib* fonts,
+                      const float* const frame[3], float* const canvas[3]);
 
 }  // namespace spk

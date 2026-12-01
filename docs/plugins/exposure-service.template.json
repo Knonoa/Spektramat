@@ -1,0 +1,21 @@
+{
+  "api": 1,
+  "id": "ext-exposure",
+  "name": "摄影曝光计算",
+  "version": "1.0",
+  "description": "独立 Android 插件：按 EV100、光圈、ISO 计算快门速度。",
+  "service": {
+    "package": "com.spektra.sample.exposure",
+    "class": "com.spektra.sample.exposure.ExposureService",
+    "sha256": "REPLACE_WITH_APK_SIGNER_SHA256"
+  },
+  "actions": [
+    {
+      "name": "shutter",
+      "label": "计算快门速度",
+      "description": "输入光圈 aperture（如 8）、感光度 iso（如 100）、EV100（如 12），输出快门秒数。",
+      "inputs": { "aperture": "number", "iso": "number", "ev100": "number" },
+      "required": ["aperture", "iso", "ev100"]
+    }
+  ]
+}

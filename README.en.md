@@ -4,15 +4,15 @@
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84.svg)
-[![Preview](https://img.shields.io/badge/Release-Preview-orange.svg)](https://github.com/Knonoa/Spektramat/releases/tag/v0.1.0-preview.4)
+[![Release](https://img.shields.io/badge/Release-0.1.0-green.svg)](https://github.com/Knonoa/Spektramat/releases/tag/v0.1.0)
 
-[中文](README.md) · English · **[Download Android preview](https://github.com/Knonoa/Spektramat/releases/tag/v0.1.0-preview.4)** · [Watch the introduction](https://github.com/Knonoa/Spektramat/releases/download/v0.1.0-preview.1/spektramat-intro.mp4)
+[中文](README.md) · English · **[Download for Android](https://github.com/Knonoa/Spektramat/releases/tag/v0.1.0)** · [Watch the introduction](https://github.com/Knonoa/Spektramat/releases/download/v0.1.0-preview.1/spektramat-intro.mp4)
 
 [![Spektramat: a spectral film darkroom for Android](docs/media/spektramat-cover.jpg)](https://github.com/Knonoa/Spektramat/releases/download/v0.1.0-preview.1/spektramat-intro.mp4)
 
-Start with an original. Adjust exposure and color, choose a film, then work with paper and filtration under the enlarger. Spektramat brings that process to your phone: **25 films, 9 papers, reusable recipes and a complete photo engine.** Photo processing runs locally on your device.
+Start with an original. Adjust exposure and color, choose a film, then work with paper and filtration under the enlarger. Spektramat brings that process to your phone: **25 films, 27 LUT looks, 9 papers, reusable recipes and a complete photo engine.** Photo processing runs locally on your device.
 
-It builds on the spectral film model from [spektrafilm](https://github.com/andreavolpato/spektrafilm), with the native reference implementation and film/paper assets from [SpektraLab](https://github.com/JamesQiu2005/SpektraLab). This is a preview release; the interface is primarily in Chinese.
+It builds on the spectral film model from [spektrafilm](https://github.com/andreavolpato/spektrafilm), with the native reference implementation and film/paper assets from [SpektraLab](https://github.com/JamesQiu2005/SpektraLab). Simplified Chinese, Traditional Chinese and English are supported. The app follows the system language by default, falls back to English for other languages, and offers a manual language setting.
 
 ## Adjust the original, then choose your film
 
@@ -22,7 +22,9 @@ Five stages take the original toward your finished photograph:
 
 | Adjustments | Film | Texture | Enlarger | Film Edge |
 | --- | --- | --- | --- | --- |
-| Exposure, white balance, curves, HSL, color grading and vignette | 25 films, film format and recipes | Grain, halation, inter-layer effects and paper glare where applicable | 9 papers or direct film scanning, print exposure and yellow/magenta filtration | Perforations, edge lettering, frame numbers, fog, light leaks, film gate and date back |
+| Exposure, white balance, curves, HSL, color grading and vignette | 25 films, 27 LUT looks, film format and recipes | Grain, halation, inter-layer effects and paper glare where applicable | 9 papers or direct film scanning, print exposure and yellow/magenta filtration | Perforations, edge lettering, frame numbers, fog, light leaks, film gate and date back |
+
+LUT looks are stocks in the form of a colour lookup table, listed after the films and marked `lut` in the corner of their card. They are baked from this project's own rendering data, with an intensity blend and a grain layer of their own, and cover stocks the spectral engine has no data for (Superia, Royal Gold, FP-100C, Astia, FP4, Delta 3200 and others) plus a few general looks. See the [LUT look notes](docs/LUT外观实现-2026-11-30.zh-CN.md) (Chinese).
 
 - **See the correction first.** The Adjustments tab shows changes on the original; move to the following stages to assess the film and print result.
 - **Keep a look you love.** Save recipes, select multiple photos and apply or print in batches. Undo/redo, automatic saving, a histogram and original-image comparison support careful adjustments.
@@ -66,7 +68,7 @@ See the [workbench preview implementation record](docs/工作台快速预览实�
 
 Requires **Android 8.0+ and OpenGL ES 3.0**. Current builds include `arm64-v8a` and `x86_64`, without 32-bit ARM.
 
-1. Download and install **`Spektramat-v0.1.0-preview.4.apk`** from the [Release Assets](https://github.com/Knonoa/Spektramat/releases/tag/v0.1.0-preview.4).
+1. Download and install **`Spektramat-v0.1.0.apk`** from the [Release Assets](https://github.com/Knonoa/Spektramat/releases/tag/v0.1.0).
 2. Open “冲印室” (Darkroom) and import from the gallery, files or another app. JPEG, 8/16-bit PNG, WebP, supported TIFF and RAW, and standard 8-bit SDR HEIC/HEIF (Android 9+) and AVIF (Android 12+, device decoder required) are accepted. HDR JPEGs with Adobe XMP or ISO 21496-1 gain maps can be imported. The workbench uses a small floating-point proxy, and printing rebuilds HDR from the full-size original. Standard JPEG exports remain SDR; choose DNG for floating-point output. High-bit-depth or HDR HEIF/AVIF remains unsupported and is not silently reduced in precision.
 3. Work through **调节 → 胶片 → 质感 → 放大机 → 片边** (Adjustments → Film → Texture → Enlarger → Film Edge), then tap “冲印” (Print) to select a size and JPEG (default), PNG or DNG format.
 
@@ -75,9 +77,9 @@ Tap “实况” (Motion) on the workbench to play the embedded video of compati
 On Android 10 and newer, MediaStore saves prints under `Pictures/Spektramat`. JPEG and PNG are gallery-friendly; DNG needs a compatible viewer. Android 8/9 uses private `files/prints` storage with export through sharing. Camera, microphone and photo permissions are requested as features need them.
 
 <details>
-<summary>Preview identity and compatibility</summary>
+<summary>Release identity and compatibility</summary>
 
-This release uses a **debug-signed APK**: application ID `com.spektra.latent.dev`, in-app version `0.1.0-preview.4-dev`, Release tag `v0.1.0-preview.4`. It can coexist with the release package `com.spektra.latent`; updates require the same application ID and signing key.
+The release APK uses a **dedicated release signing key**: application ID `com.spektra.latent`, version `0.1.0`, version code `5`. It can coexist with earlier debug previews (`com.spektra.latent.dev`). Their data is separate; photos, recipes and chats are not automatically migrated. Future in-place updates must retain the same package ID and signing key.
 
 Photo precision, exposure, proxies, GPU rendering and the background queue were tested on Android emulators. A OnePlus 7 Pro saved the JPEG original first and completed a print with its screen off after unrestricted background battery use was enabled. Hardware RAW capture, video encoding and Sony USB tethering still need more physical-device testing. Full processing takes time and memory. Some advanced upstream parameters, custom color spaces and illuminants have no UI controls yet. Processing stays in float32. DNG stores linear floating-point samples without an F16 display buffer; JPEG and PNG convert to their file ranges and bit depths only during final encoding. Formats without a precision-preserving decoder produce an explicit error.
 
@@ -102,6 +104,12 @@ Long-press a project to choose “从 App 中删除” (Remove from app: persist
 | Landscape | [View JPG](docs/media/spektramat-cover.jpg) | [Watch / download](https://github.com/Knonoa/Spektramat/releases/download/v0.1.0-preview.1/spektramat-intro.mp4) · [Repository file](docs/media/spektramat-intro.mp4) |
 | Portrait | [View JPG](docs/media/spektramat-cover-portrait.jpg) | [Watch / download](https://github.com/Knonoa/Spektramat/releases/download/v0.1.0-preview.1/spektramat-intro-portrait.mp4) · [Repository file](docs/media/spektramat-intro-portrait.mp4) |
 
+## Work with Filin, the darkroom assistant
+
+Tap the maid avatar in the app to open Filin. Configure OpenAI, Claude, OpenCode Go, Alibaba Cloud Bailian, Zhipu, Volcengine Ark, or a custom provider, then ask it to find photos, change edits, apply recipes, queue prints, or arrange a roll on the light table. External agents use the same tools through MCP. Developers can install declarative extensions or ship separate Android plugins with their own tool logic and generated forms.
+
+[Assistant setup, MCP connection, and plugin development (Chinese)](docs/agent-mcp.zh-CN.md)
+
 ## Build from source
 
 Use **JDK 17, Android SDK 35, NDK 27.2.12479018 and CMake 3.22.1**. Open the repository in Android Studio, or configure the SDK and run:
@@ -112,7 +120,7 @@ cd Spektramat
 .\gradlew.bat :app:assembleDebug
 ```
 
-On macOS / Linux, use `./gradlew :app:assembleDebug`. Output: `app/build/outputs/apk/debug/app-debug.apk`. Engine assets are included; normal builds need no rebaking. See the [development notes](docs/开发.md) and [reference parity tests](tools/parity/README.md) for the Kotlin/Compose app, C++20 engine and validation entry points.
+For the complete app, first generate the Ubuntu/DSH runtime following the [runtime guide](docs/filin-ubuntu.zh-CN.md). For a photography-only build, use `:app:assembleDebug -PfilinWithoutRuntime=true`. On macOS / Linux use `./gradlew`. Debug output: `app/build/outputs/apk/debug/app-debug.apk`. Engine assets are included and need no rebaking. See the [release build and signing guide](docs/release-build.zh-CN.md). See the [development notes](docs/开发.md) and [reference parity tests](tools/parity/README.md) for the Kotlin/Compose app, C++20 engine and validation entry points.
 
 ## Open-source license and acknowledgements
 
@@ -125,6 +133,7 @@ Code is released under **[GNU GPL v3](LICENSE)**. Third-party data and component
 | **[LibRaw](https://www.libraw.org/), [libgphoto2](https://github.com/gphoto/libgphoto2), stb** | RAW decoding (LGPL / CDDL), Sony PTP protocol reference and image utilities. |
 | **[Little CMS 2.17](https://github.com/mm2/Little-CMS), [LibTIFF 4.7.0](https://libtiff.gitlab.io/libtiff/)** | Native ICC floating-point colour conversion and TIFF 8/16-bit integer or 32-bit float samples. Floating-point DNG export bypasses F16 and 8-bit display buffers; JPEG/PNG convert only during final encoding. |
 | **[libultrahdr](https://github.com/google/libultrahdr), [libjpeg-turbo](https://github.com/libjpeg-turbo/libjpeg-turbo)** | Read JPEG gain-map metadata and decode both the base and gain-map JPEGs. See [dependency versions, provenance and licenses](engine/src/main/cpp/third_party/hdr/VENDORED.md). |
+| **Markwon 4.6.2 / commonmark-java** | Markdown, tables and strikethrough rendering for Xiaofei; Apache-2.0 / BSD-2-Clause. Notices: `licenses/Markdown`. |
 | **TeX Gyre Heros, DejaVu Sans Mono** | Film-edge fonts under the GUST Font License and DejaVu font license respectively. |
 
 Full notices are in [licenses](engine/src/main/assets/licenses/), [fonts](engine/src/main/assets/fonts/), the [stb license](engine/src/main/cpp/third_party/STB_LICENSE), and the [Little CMS / LibTIFF licenses](engine/src/main/assets/licenses/). Redistribution must preserve copyright and data attribution, and provide source as required by applicable licenses.

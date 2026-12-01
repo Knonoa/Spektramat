@@ -1,0 +1,8 @@
+{
+ "monochrome": false,
+ "grain": {
+  "amount": 0.9,
+  "size": 1.1,
+  "colour": 0.7
+ }
+}

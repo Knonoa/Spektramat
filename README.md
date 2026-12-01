@@ -4,15 +4,15 @@
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84.svg)
-[![Preview](https://img.shields.io/badge/Release-Preview-orange.svg)](https://github.com/Knonoa/Spektramat/releases/tag/v0.1.0-preview.4)
+[![Release](https://img.shields.io/badge/Release-0.1.0-green.svg)](https://github.com/Knonoa/Spektramat/releases/tag/v0.1.0)
 
-中文 · [English](README.en.md) · **[下载 Android 预览版](https://github.com/Knonoa/Spektramat/releases/tag/v0.1.0-preview.4)** · [观看介绍](https://github.com/Knonoa/Spektramat/releases/download/v0.1.0-preview.1/spektramat-intro.mp4)
+中文 · [English](README.en.md) · **[下载 Android 版](https://github.com/Knonoa/Spektramat/releases/tag/v0.1.0)** · [观看介绍](https://github.com/Knonoa/Spektramat/releases/download/v0.1.0-preview.1/spektramat-intro.mp4)
 
 [![Spektramat：把光谱胶片冲印带到 Android](docs/media/spektramat-cover.jpg)](https://github.com/Knonoa/Spektramat/releases/download/v0.1.0-preview.1/spektramat-intro.mp4)
 
-从一张原片出发，调好曝光与颜色，挑选胶片，在放大机下决定相纸与滤色，最后冲印成片。Spektramat 把这一套流程装进手机：**25 款胶片、9 款相纸、可保存的配方，以及完整照片引擎。** 照片处理在设备本地完成。
+从一张原片出发，调好曝光与颜色，挑选胶片，在放大机下决定相纸与滤色，最后冲印成片。Spektramat 把这一套流程装进手机：**25 款胶片、27 个 LUT 外观、9 款相纸、可保存的配方，以及完整照片引擎。** 照片处理在设备本地完成。
 
-它基于 [spektrafilm](https://github.com/andreavolpato/spektrafilm) 的光谱胶片模型，结合 [SpektraLab](https://github.com/JamesQiu2005/SpektraLab) 的原生参考实现和胶片、相纸资产。当前为预览版，界面以中文为主。
+它基于 [spektrafilm](https://github.com/andreavolpato/spektrafilm) 的光谱胶片模型，结合 [SpektraLab](https://github.com/JamesQiu2005/SpektraLab) 的原生参考实现和胶片、相纸资产。支持简体中文、繁体中文和英文，默认跟随系统语言，也可在设置中手动切换；其他系统语言默认使用英文。
 
 ## 调好原片，再决定胶片
 
@@ -22,7 +22,9 @@
 
 | 调节 | 胶片 | 质感 | 放大机 | 片边 |
 | --- | --- | --- | --- | --- |
-| 曝光、白平衡、曲线、HSL、色彩分级与暗角 | 25 款胶片、片幅与配方 | 颗粒、光晕、层间效应与适用的相纸眩光 | 9 款相纸或直接扫描底片，调整印相曝光和黄／品红滤色 | 齿孔、片边文字、帧号、灰雾、漏光、片门与日期后背 |
+| 曝光、白平衡、曲线、HSL、色彩分级与暗角 | 25 款胶片、27 个 LUT 外观、片幅与配方 | 颗粒、光晕、层间效应与适用的相纸眩光 | 9 款相纸或直接扫描底片，调整印相曝光和黄／品红滤色 | 齿孔、片边文字、帧号、灰雾、漏光、片门与日期后背 |
+
+LUT 外观是颜色查找表形式的型号，排在胶片之后，卡片右下角标注 `lut`：由本项目的渲染数据烘成，带强度混合与独立的颗粒层，补上光谱引擎没有数据的胶片（Superia、Royal Gold、FP-100C、Astia、FP4、Delta 3200 等）和若干通用影调。见 [LUT 外观实现](docs/LUT外观实现-2026-11-30.zh-CN.md)。
 
 - **先看清校正。**「调节」页直接展示原片上的调整，切换到后续工序再查看胶片与印相结果。
 - **把喜欢的效果留下。** 保存配方，多选照片后批量套用、批量冲印；撤销、重做、自动保存、直方图和原图对比帮助你反复推敲。
@@ -66,7 +68,7 @@
 
 需要 **Android 8.0+、OpenGL ES 3.0**；当前包含 `arm64-v8a` 与 `x86_64`，不包含 32 位 ARM。
 
-1. 在 [Release 的 Assets](https://github.com/Knonoa/Spektramat/releases/tag/v0.1.0-preview.4) 下载并安装 **`Spektramat-v0.1.0-preview.4.apk`**。
+1. 在 [Release 的 Assets](https://github.com/Knonoa/Spektramat/releases/tag/v0.1.0) 下载并安装 **`Spektramat-v0.1.0.apk`**。
 2. 进入「冲印室」，从相册、文件或其他应用导入照片。支持 JPEG、8/16 位 PNG、WebP、兼容的 TIFF 与 RAW，以及普通 8 位 SDR HEIC／HEIF（Android 9+）和 AVIF（Android 12+，取决于设备解码器）。带 Adobe XMP 或 ISO 21496-1 增益图的 HDR JPEG 可以导入：工作台使用低分辨率浮点代理，冲印回读原文件重建全尺寸 HDR。普通 JPEG 导出仍为 SDR；需要保留冲印后的浮点数据可选 DNG。高位深或 HDR HEIF／AVIF 暂不支持，会提示而不自动降精度。
 3. 依次调整 **调节 → 胶片 → 质感 → 放大机 → 片边**，点「冲印」选择尺寸和 JPEG（默认）、PNG 或 DNG 格式。
 
@@ -75,9 +77,9 @@
 Android 10 及以上通过 MediaStore 保存到 `Pictures/Spektramat`，JPEG／PNG 可供相册查看，DNG 需要兼容查看器；Android 8/9 保存到应用私有 `files/prints`，可通过分享导出。相机、麦克风和照片权限按功能申请。
 
 <details>
-<summary>预览版身份与兼容性</summary>
+<summary>发布版身份与兼容性</summary>
 
-本次发布为 **debug 签名 APK**：应用 ID `com.spektra.latent.dev`，应用内版本 `0.1.0-preview.4-dev`，Release 标签 `v0.1.0-preview.4`。可与正式包 `com.spektra.latent` 并存；覆盖更新需要相同应用 ID 与签名。
+正式发布包使用**独立的 Release 签名**：应用 ID `com.spektra.latent`，应用内版本 `0.1.0`，版本代码 `5`。可与之前的调试预览包 `com.spektra.latent.dev` 并存，数据各自独立，正式包不会自动迁移预览包中的照片、配方或对话；后续覆盖更新必须保留相同包名与签名。
 
 Android 模拟器已覆盖照片精度、曝光、代理、GPU 及后台队列。OnePlus 7 Pro 已验证 JPEG 原片先入库，并在允许完全后台行为后息屏完成冲印；硬件 RAW 拍摄、视频编码和 Sony USB 联机仍需更多真机验证。完整处理需要计算时间和内存；部分上游高级参数、自定义色彩空间与光源尚无界面入口。处理保持 float32；DNG 直接保存线性浮点样本，不经 F16 显示缓冲；JPEG／PNG 只在最终编码时转换为各自的文件范围和位深。没有可靠保精度解码器的输入格式会明确报错。
 
@@ -102,6 +104,12 @@ JPEG 使用 8 位 sRGB；PNG 使用 16 位无损编码，嵌入匹配输出色�
 | 横版 | [查看 JPG](docs/media/spektramat-cover.jpg) | [观看 / 下载](https://github.com/Knonoa/Spektramat/releases/download/v0.1.0-preview.1/spektramat-intro.mp4) · [仓库文件](docs/media/spektramat-intro.mp4) |
 | 竖版 | [查看 JPG](docs/media/spektramat-cover-portrait.jpg) | [观看 / 下载](https://github.com/Knonoa/Spektramat/releases/download/v0.1.0-preview.1/spektramat-intro-portrait.mp4) · [仓库文件](docs/media/spektramat-intro-portrait.mp4) |
 
+## 用菲林操作暗房
+
+点击 App 内的女仆头像打开「菲林」，配置 OpenAI、Claude、OpenCode Go、阿里云百炼、智谱、火山引擎或自定义服务商后，即可用自然语言查询片库、调整照片、套用配方、排冲印队列或操作观片台。外部 Agent 也可通过 MCP 使用同一套工具。开发者可以添加声明式扩展，或编写独立的 Android 插件，提供自己的界面表单和工具逻辑。
+
+[菲林使用说明、外部 MCP 配置与插件开发](docs/agent-mcp.zh-CN.md)
+
 ## 从源码构建
 
 使用 **JDK 17、Android SDK 35、NDK 27.2.12479018、CMake 3.22.1**，在 Android Studio 打开仓库，或配置 SDK 后运行：
@@ -112,7 +120,7 @@ cd Spektramat
 .\gradlew.bat :app:assembleDebug
 ```
 
-macOS / Linux 使用 `./gradlew :app:assembleDebug`；输出 `app/build/outputs/apk/debug/app-debug.apk`。引擎资产已包含，普通构建无需重新烘焙。Kotlin/Compose 应用、C++20 引擎与测试入口见 [开发说明](docs/开发.md) 和 [参考一致性测试](tools/parity/README.md)。
+完整构建需要先按[小菲运行环境说明](docs/filin-ubuntu.zh-CN.md)生成 Ubuntu/DSH 运行环境。仅构建摄影功能时使用 `:app:assembleDebug -PfilinWithoutRuntime=true`。macOS / Linux 使用 `./gradlew`；调试包输出 `app/build/outputs/apk/debug/app-debug.apk`。引擎资产已包含，无需重新烘焙。正式包与签名配置见[发布构建说明](docs/release-build.zh-CN.md)。Kotlin/Compose 应用、C++20 引擎与测试入口见 [开发说明](docs/开发.md) 和 [参考一致性测试](tools/parity/README.md)。
 
 ## 开源许可与致谢
 
@@ -125,6 +133,7 @@ macOS / Linux 使用 `./gradlew :app:assembleDebug`；输出 `app/build/outputs/
 | **[LibRaw](https://www.libraw.org/)、[libgphoto2](https://github.com/gphoto/libgphoto2)、stb** | RAW 解码（LGPL / CDDL）、Sony PTP 协议参考和图像处理工具。 |
 | **[Little CMS 2.17](https://github.com/mm2/Little-CMS)、[LibTIFF 4.7.0](https://libtiff.gitlab.io/libtiff/)** | 原生 ICC 浮点色彩转换，以及 TIFF 8/16 位整数和 32 位浮点样本读取。DNG 浮点导出不会经过 F16 或 8 位显示缓冲；JPEG／PNG 在最终编码时转换。 |
 | **[libultrahdr](https://github.com/google/libultrahdr)、[libjpeg-turbo](https://github.com/libjpeg-turbo/libjpeg-turbo)** | 读取 JPEG 增益图及元数据，并解码主图与增益图。版本、来源和许可见[依赖记录](engine/src/main/cpp/third_party/hdr/VENDORED.md)。 |
+| **Markwon 4.6.2 / commonmark-java** | 小菲的 Markdown、表格与删除线显示；Apache-2.0 / BSD-2-Clause，声明见 `licenses/Markdown`。 |
 | **TeX Gyre Heros、DejaVu Sans Mono** | 片边字体，分别使用 GUST Font License 与 DejaVu 字体许可。 |
 
 完整声明见 [licenses](engine/src/main/assets/licenses/)、[fonts](engine/src/main/assets/fonts/)、[stb 许可](engine/src/main/cpp/third_party/STB_LICENSE) 和 [Little CMS / LibTIFF 许可](engine/src/main/assets/licenses/)。再分发时请保留版权与数据署名，并按适用许可证提供源码。

@@ -10,3 +10,6 @@ captures/
 __pycache__/
 *.pyc
 dist/
+*.jks
+*.keystore
+signing.properties

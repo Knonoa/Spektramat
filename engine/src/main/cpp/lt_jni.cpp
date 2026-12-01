@@ -11,6 +11,7 @@
 #include <android/bitmap.h>
 #include <android/log.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -31,6 +32,7 @@
 #include "lt_video.hpp"
 #include "lt_preview.hpp"
 #include "lt_photo_preview.hpp"
+#include "lut_stock.hpp"
 #include "parallel.hpp"
 #include "spektra_engine.hpp"
 #include "overscan.hpp"
@@ -205,6 +207,11 @@ bool read_rebate(JNIEnv* env, jobjectArray jstrings, jfloatArray jnumbers, spk::
     d.size = std::min(3.0f, std::max(0.4f, n[8]));
     d.exposure_ev = std::min(8.0f, std::max(-2.0f, n[9]));
     d.data_in_frame = n[10] > 0.5f;
+    if (env->GetArrayLength(jnumbers) >= 13) {
+        float effects[2]; env->GetFloatArrayRegion(jnumbers, 11, 2, effects);
+        d.leaks = std::clamp(double(effects[0]), 0.0, 1.0);
+        d.glow = std::clamp(double(effects[1]), 0.0, 1.0);
+    }
     if (d.text.empty() && d.data_text.empty()) d.active = false;
     return true;
 }
@@ -235,6 +242,198 @@ bool read_floats(JNIEnv* env, jfloatArray a, float* out, int n) {
     if (!a || env->GetArrayLength(a) < n) return false;
     env->GetFloatArrayRegion(a, 0, n, out);
     return true;
+}
+
+// ------------------------------------------------------------------ LUT stocks
+
+// LUT stocks: the .cube files under assets/luts, each with the .json beside it
+// when it has one. Init reads the head of each, for the catalog; a table is
+// read and parsed the first time a picture wears it.
+struct LutEntry {
+    std::string stock, name;
+    int size;
+    bool monochrome;
+    float grain;          // the sidecar's own amount; 0: the look has no grain
+};
+std::mutex g_lut_mutex;
+std::vector<LutEntry> g_lut_entries;
+spk::lut::Library g_luts;
+jobject g_asset_manager = nullptr;   // a global reference: cubes are read long after init
+
+// The `look` block PrintOrder sends, in its order. The last float is how much
+// of a LUT stock's look is taken; the spectral engine never reads it.
+constexpr int kLookFloats = 16;
+constexpr int kLookIntensity = 15;
+
+// False unless the block is whole and the LUT intensity in range.
+bool read_look(JNIEnv* env, jfloatArray block, float look[kLookFloats]) {
+    return block && read_floats(env, block, look, kLookFloats) && std::isfinite(look[kLookIntensity]) &&
+           look[kLookIntensity] >= 0.0f && look[kLookIntensity] <= 2.0f;
+}
+
+// An asset's first `limit` bytes as text; empty when it cannot be read whole.
+std::string read_asset(AAssetManager* mgr, const std::string& name, size_t limit) {
+    AAsset* a = AAssetManager_open(mgr, name.c_str(), AASSET_MODE_BUFFER);
+    if (!a) return "";
+    const size_t length = std::min((size_t)AAsset_getLength(a), limit);
+    std::string text(length, '\0');
+    size_t got = 0;
+    while (got < length) {
+        const int n = AAsset_read(a, &text[got], length - got);
+        if (n <= 0) break;
+        got += (size_t)n;
+    }
+    AAsset_close(a);
+    if (got < length) return "";
+    return text;
+}
+
+// The catalog of LUT stocks: every .cube under assets/luts, by file name.
+void load_lut_entries(AAssetManager* mgr) {
+    std::lock_guard<std::mutex> lock(g_lut_mutex);
+    g_lut_entries.clear();
+    AAssetDir* dir = AAssetManager_openDir(mgr, "luts");
+    if (dir) {
+        while (const char* file = AAssetDir_getNextFileName(dir)) {
+            const std::string name(file);
+            if (name.size() < 6 || name.compare(name.size() - 5, 5, ".cube") != 0) continue;
+            const std::string stem = name.substr(0, name.size() - 5);
+            if (!spk::lut::valid_stem(stem)) {
+                LOGE("lut stock '%s': the name may hold lower-case letters, digits, - and _ only", stem.c_str());
+                continue;
+            }
+            const std::string head = read_asset(mgr, "luts/" + name, 4096);
+            spk::lut::Header header;
+            std::string error;
+            if (head.empty() || !spk::lut::read_header(head, header, error)) {
+                LOGE("lut stock '%s': %s", stem.c_str(), error.c_str());
+                continue;
+            }
+            const std::string title = header.title.empty() ? spk::lut::name_from_stem(stem) : header.title;
+            spk::lut::Cube side;
+            if (!spk::lut::read_sidecar(read_asset(mgr, "luts/" + stem + ".json", 65536), side, error)) {
+                LOGE("lut stock '%s': %s", stem.c_str(), error.c_str());
+                continue;
+            }
+            g_lut_entries.push_back({std::string(spk::lut::kPrefix) + stem, title, header.size, side.monochrome, side.grain.amount});
+        }
+        AAssetDir_close(dir);
+    }
+    std::sort(g_lut_entries.begin(), g_lut_entries.end(),
+              [](const LutEntry& a, const LutEntry& b) { return a.stock < b.stock; });
+}
+
+// The cube of a LUT stock, read now if it has not been read yet. Null and
+// `error` when there is none, or when its file is not one 3D table.
+std::shared_ptr<const spk::lut::Cube> lut_cube(JNIEnv* env, const std::string& stock, std::string& error) {
+    error.clear();
+    if (auto cube = g_luts.get(stock)) return cube;
+    jobject assets = g_asset_manager;
+    if (!assets) { error = "the LUT library was not loaded"; return nullptr; }
+    AAssetManager* mgr = AAssetManager_fromJava(env, assets);
+    std::lock_guard<std::mutex> lock(g_lut_mutex);
+    if (auto cube = g_luts.get(stock)) return cube;
+    const std::string stem = stock.substr(strlen(spk::lut::kPrefix));
+    if (!spk::lut::valid_stem(stem)) { error = "there is no LUT called '" + stem + "'"; return nullptr; }
+    const std::string text = read_asset(mgr, "luts/" + stem + ".cube", 64u * 1024 * 1024);
+    if (text.empty()) { error = "the LUT '" + stem + "' could not be read"; return nullptr; }
+    if (!g_luts.add(stock, text, read_asset(mgr, "luts/" + stem + ".json", 65536), error)) return nullptr;
+    return g_luts.get(stock);
+}
+
+// One picture through a LUT stock, in place of the film and its paper: the
+// scene grade, the manual EV, the cube at its intensity, the stock's grain,
+// then the finishing and the encoding the spectral path's last step runs.
+// `rgba8` (sRGB), `f16` (rows of `stride` bytes) and `floats` (w * h * 3) name
+// where the result goes; one of them.
+std::string render_lut_stock(const spk::lut::Cube& cube, const float* source, int w, int h,
+                             const float grade[lt::kGradeFloats], const spk::RenderParams& p,
+                             const float finish[lt::kFinishFloats], const float* finish_table,
+                             uint8_t* rgba8, uint16_t* f16, size_t stride, float* floats,
+                             const spk::CancelFn& cancel) {
+    int cx = 0, cy = 0, cw = w, ch = h;
+    double long_mm = p.film_format_mm;
+    if (p.overscan.active && !spk::overscan_frame(p.overscan, w, h, cx, cy, cw, ch, long_mm))
+        return "unknown film-edge format";
+    // Match spectral rendering's gate crop before grain and layout.
+    std::vector<float> cut;
+    if (cw != w || ch != h) {
+        cut.resize(size_t(cw) * ch * 3);
+        for (int y = 0; y < ch; ++y)
+            std::copy_n(source + (size_t(y + cy) * w + cx) * 3, size_t(cw) * 3, cut.data() + size_t(y) * cw * 3);
+        source = cut.data(); w = cw; h = ch;
+    }
+    size_t count = (size_t)w * h;
+    std::vector<float> graded(count * 3), planes[3];
+    for (auto& plane : planes) plane.resize(count);
+    lt::grade_image(grade, source, graded.data(), w, h);
+    float to_output[9];
+    spk::lut::to_output_matrix(p.output_color_space, to_output);
+    const float gain = std::exp2(p.exposure_ev);
+    std::atomic<bool> stopped{false};
+    spk::parallel_for(h, [&](int y0, int y1) {
+        if (cancel()) { stopped.store(true); return; }
+        for (size_t i = (size_t)y0 * w; i < (size_t)y1 * w; ++i) {
+            float scene[3], out[3];
+            for (int c = 0; c < 3; ++c) scene[c] = graded[3 * i + c] * gain;
+            spk::lut::stock_point(cube, scene, to_output, p.lut_intensity, out);
+            for (int c = 0; c < 3; ++c) planes[c][i] = out[c];
+        }
+    });
+    if (stopped.load()) return "cancelled";
+    // the grain is over the colour, before the finishing, as a film's is over its own
+    float* const colour[3] = {planes[0].data(), planes[1].data(), planes[2].data()};
+    if (p.grain_active &&
+        !spk::lut::apply_grain(cube.grain, p.grain_amount, p.film_format_mm, std::max(w, h), p.seed, colour, w, h, cancel))
+        return "cancelled";
+    if (p.overscan.active || p.date.active) {
+        spk::OverscanLayout layout;
+        std::string error;
+        const double px = long_mm / std::max(w, h);
+        if (p.overscan.active) {
+            if (!spk::overscan_layout(p.overscan, px, w, h, layout, error)) return error;
+        } else {
+            layout.px = px; layout.frame_w = layout.canvas_w = w; layout.frame_h = layout.canvas_h = h;
+        }
+        // A LUT has no material profile. Use a neutral black film base and
+        // warm edge/date printer light; convert both into the requested gamut.
+        const float warm[3] = {1.f, .20f, .025f};
+        for (int c = 0; c < 3; ++c) {
+            const float light = to_output[c*3] * warm[0] + to_output[c*3+1] * warm[1] + to_output[c*3+2] * warm[2];
+            layout.date_rgb[c] = layout.edge_rgb[c] = layout.fog_rgb[c] = light;
+            layout.base_rgb[c] = 0;
+        }
+        std::vector<float> decorated[3];
+        for (auto& plane : decorated) plane.resize(size_t(layout.canvas_w) * layout.canvas_h);
+        const float* frame[3] = {planes[0].data(), planes[1].data(), planes[2].data()};
+        float* canvas[3] = {decorated[0].data(), decorated[1].data(), decorated[2].data()};
+        spk::overscan_display(layout, p.overscan, p.date, p.film_stock, &spk::EngineContext::instance().fonts, frame, canvas);
+        for (int c = 0; c < 3; ++c) planes[c].swap(decorated[c]);
+        w = layout.canvas_w; h = layout.canvas_h; count = size_t(w) * h;
+        if (cancel()) return "cancelled";
+    }
+    if (rgba8) {
+        lt::finish_planes(finish, finish_table, planes[0].data(), planes[1].data(), planes[2].data(), w, h, rgba8,
+                          p.output_cctf_encoding);
+    } else if (floats) {
+        lt::finish_float_planes(finish, finish_table, planes[0].data(), planes[1].data(), planes[2].data(), w, h, floats);
+        if (p.output_cctf_encoding)
+            for (size_t i = 0; i < count * 3; ++i) floats[i] = spk::output_encode(floats[i], p.output_color_space);
+    } else if (f16) {
+        std::vector<float> rgb(count * 3);
+        lt::finish_float_planes(finish, finish_table, planes[0].data(), planes[1].data(), planes[2].data(), w, h, rgb.data());
+        for (int y = 0; y < h; y++) {
+            auto* row = reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(f16) + (size_t)y * stride);
+            for (int x = 0; x < w; x++) {
+                for (int c = 0; c < 3; c++) {
+                    const float value = rgb[((size_t)y * w + x) * 3 + c];
+                    row[x * 4 + c] = photo_half(p.output_cctf_encoding ? spk::output_encode(value, p.output_color_space) : value);
+                }
+                row[x * 4 + 3] = 0x3c00;
+            }
+        }
+    }
+    return "";
 }
 
 }  // namespace
@@ -274,8 +473,12 @@ NATIVE(jstring, init)(JNIEnv* env, jobject, jobject assetManager) {
     read("fonts/texgyreheros-bold.otf", ctx.fonts.bold);
     read("fonts/texgyreheroscn-regular.otf", ctx.fonts.condensed);
     read("fonts/DejaVuSansMono-Bold.ttf", ctx.fonts.mono_bold);
+    // the LUT stocks: what assets/luts holds; their tables are read when first worn
+    load_lut_entries(mgr);
+    if (g_asset_manager) env->DeleteGlobalRef(g_asset_manager);
+    g_asset_manager = env->NewGlobalRef(assetManager);
     ready = true;
-    LOGI("engine ready: %zu films, %zu papers", ctx.data.films.size(), ctx.data.papers.size());
+    LOGI("engine ready: %zu films, %zu papers, %zu LUTs", ctx.data.films.size(), ctx.data.papers.size(), g_lut_entries.size());
     return nullptr;
 }
 
@@ -294,6 +497,16 @@ NATIVE(jstring, catalog)(JNIEnv* env, jobject) {
         const auto& p = d.papers[i];
         o << (i ? "," : "") << "{\"stock\":\"" << json_escape(p.stock) << "\",\"name\":\"" << json_escape(p.name)
           << "\",\"bw\":" << (p.bw ? "true" : "false") << ",\"cine\":" << (p.cine ? "true" : "false") << "}";
+    }
+    o << "],\"luts\":[";
+    {
+        std::lock_guard<std::mutex> lock(g_lut_mutex);
+        for (size_t i = 0; i < g_lut_entries.size(); i++) {
+            const LutEntry& l = g_lut_entries[i];
+            o << (i ? "," : "") << "{\"stock\":\"" << json_escape(l.stock) << "\",\"name\":\"" << json_escape(l.name)
+              << "\",\"size\":" << l.size << ",\"bw\":" << (l.monochrome ? "true" : "false")
+              << ",\"grain\":" << l.grain << "}";
+        }
     }
     o << "]}";
     return jstr(env, o.str());
@@ -1036,8 +1249,8 @@ NATIVE(jstring, bakeVideoLut)(JNIEnv* env, jobject, jlong id, jstring film, jstr
                               jboolean scanFilm, jfloatArray jlook, jfloatArray jgrade,
                               jfloatArray jmodel, jint size) {
     auto cube = video_cube(id);
-    float look[15], grade[lt::kGradeFloats];
-    if (!cube || !read_floats(env, jlook, look, 15) || !read_floats(env, jgrade, grade, lt::kGradeFloats))
+    float look[kLookFloats], grade[lt::kGradeFloats];
+    if (!cube || !read_look(env, jlook, look) || !read_floats(env, jgrade, grade, lt::kGradeFloats))
         return jstr(env, "invalid video LUT request");
     for (float v : look) if (!std::isfinite(v)) return jstr(env, "invalid video LUT fields");
     spk::RenderParams p;
@@ -1045,11 +1258,23 @@ NATIVE(jstring, bakeVideoLut)(JNIEnv* env, jobject, jlong id, jstring film, jstr
     p.film_stock = str(env, film); p.print_stock = str(env, paper); p.scan_film = scanFilm == JNI_TRUE;
     p.print_exposure = look[0]; p.y_filter_shift = look[1]; p.m_filter_shift = look[2];
     p.dir_couplers_active = look[3] > 0.5f; p.dir_couplers_amount = look[4];
-    p.exposure_ev = look[14];
+    p.exposure_ev = look[14]; p.lut_intensity = look[kLookIntensity];
     std::lock_guard<std::mutex> lock(cube->mutex);
     auto& ctx = spk::EngineContext::instance();
     if (!ctx.ready) return jstr(env, "engine not initialised");
     try {
+        if (spk::lut::is_lut_stock(p.film_stock)) {
+            // a table has no engine to sample: the graded signal is encoded, looked up and decoded
+            std::string error;
+            const auto table = lut_cube(env, p.film_stock, error);
+            if (!table) return jstr(env, error);
+            const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+            if (!lt::bake_video_cube_from_point(size, grade, [&](const float* in, float* out) {
+                    spk::lut::stock_point(*table, in, identity, p.lut_intensity, out);
+                }, cube->lut, error))
+                return jstr(env, error);
+            return nullptr;
+        }
         spk::Engine engine(ctx.data, ctx.cam16);
         std::string error;
         if (!lt::bake_video_lut(engine, p, grade, size, cube->lut, error))
@@ -1062,19 +1287,33 @@ NATIVE(jstring, bakeVideoLut)(JNIEnv* env, jobject, jlong id, jstring film, jstr
 NATIVE(jstring, bakePreviewLut)(JNIEnv* env, jobject, jlong id, jstring film, jstring paper,
                                 jboolean scanFilm, jfloatArray jlook, jfloatArray jmodel, jint size) {
     auto cube = video_cube(id);
-    float look[15];
-    if (!cube || !read_floats(env, jlook, look, 15)) return jstr(env, "invalid preview LUT request");
+    float look[kLookFloats];
+    if (!cube || !read_look(env, jlook, look)) return jstr(env, "invalid preview LUT request");
     for (float v : look) if (!std::isfinite(v)) return jstr(env, "invalid preview LUT fields");
     spk::RenderParams p;
     if (!read_photo_model(env, jmodel, p)) return jstr(env, "invalid preview PhotoModel");
     p.film_stock = str(env, film); p.print_stock = str(env, paper); p.scan_film = scanFilm == JNI_TRUE;
     p.print_exposure = look[0]; p.y_filter_shift = look[1]; p.m_filter_shift = look[2];
     p.dir_couplers_active = look[3] > 0.5f; p.dir_couplers_amount = look[4];
-    p.exposure_ev = look[14];
+    p.exposure_ev = look[14]; p.lut_intensity = look[kLookIntensity];
     std::lock_guard<std::mutex> lock(cube->mutex);
     auto& ctx = spk::EngineContext::instance();
     if (!ctx.ready) return jstr(env, "engine not initialised");
     try {
+        if (spk::lut::is_lut_stock(p.film_stock)) {
+            // as the engine does for a film: the manual EV once, before the stock
+            std::string error;
+            const auto table = lut_cube(env, p.film_stock, error);
+            if (!table) return jstr(env, error);
+            const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+            const float gain = std::exp2(p.exposure_ev);
+            if (!lt::bake_preview_cube_from_point(size, [&](const float* in, float* out) {
+                    const float scene[3] = {in[0] * gain, in[1] * gain, in[2] * gain};
+                    spk::lut::stock_point(*table, scene, identity, p.lut_intensity, out);
+                }, cube->lut, error))
+                return jstr(env, error);
+            return nullptr;
+        }
         spk::Engine engine(ctx.data, ctx.cam16);
         std::string error;
         if (!lt::bake_preview_lut(engine, p, size, cube->lut, error))
@@ -1087,20 +1326,34 @@ NATIVE(jstring, bakePreviewLut)(JNIEnv* env, jobject, jlong id, jstring film, js
 NATIVE(jstring, bakePhotoPreviewLut)(JNIEnv* env, jobject, jlong id, jstring film, jstring paper,
                                     jboolean scanFilm, jfloatArray jlook, jfloatArray jmodel, jstring outputColorSpace, jint size) {
     auto cube = video_cube(id);
-    float look[15];
-    if (!cube || !read_floats(env, jlook, look, 15)) return jstr(env, "invalid photo preview request");
+    float look[kLookFloats];
+    if (!cube || !read_look(env, jlook, look)) return jstr(env, "invalid photo preview request");
     for (float v : look) if (!std::isfinite(v)) return jstr(env, "non-finite photo preview fields");
     spk::RenderParams p;
     if (!read_photo_model(env, jmodel, p)) return jstr(env, "invalid photo preview model");
     p.film_stock = str(env, film); p.print_stock = str(env, paper); p.scan_film = scanFilm == JNI_TRUE;
     p.print_exposure = look[0]; p.y_filter_shift = look[1]; p.m_filter_shift = look[2];
     p.dir_couplers_active = look[3] > .5f; p.dir_couplers_amount = look[4];
+    p.lut_intensity = look[kLookIntensity];
     std::lock_guard<std::mutex> lock(cube->mutex);
     auto& ctx = spk::EngineContext::instance();
     if (!ctx.ready) return jstr(env, "engine not initialised");
     try {
         p.output_color_space = str(env, outputColorSpace);
         spk::output_color_space(p.output_color_space);
+        if (spk::lut::is_lut_stock(p.film_stock)) {
+            // the scene grade and the manual EV run on the GPU, before the cube, as for any stock
+            std::string error;
+            const auto table = lut_cube(env, p.film_stock, error);
+            if (!table) return jstr(env, error);
+            float to_output[9];
+            spk::lut::to_output_matrix(p.output_color_space, to_output);
+            if (!lt::bake_photo_preview_cube_from_point(size, [&](const float* in, float* out) {
+                    spk::lut::stock_point(*table, in, to_output, p.lut_intensity, out);
+                }, cube->lut, error))
+                return jstr(env, error);
+            return nullptr;
+        }
         spk::Engine engine(ctx.data, ctx.cam16);
         std::string error;
         if (!lt::bake_photo_preview_lut(engine, p, size, cube->lut, error)) return jstr(env, error);
@@ -1321,9 +1574,9 @@ NATIVE(jstring, develop)(JNIEnv* env, jobject, jlong imageId, jfloatArray jgrade
     if ((photoMode != 0 && photoMode != 1) || lane < 0 || lane > 2)
         return jstr(env, "invalid photo render route");
     auto img = image(imageId);
-    float grade[lt::kGradeFloats], look[15], finish[lt::kFinishFloats];
+    float grade[lt::kGradeFloats], look[kLookFloats], finish[lt::kFinishFloats];
     std::vector<float> finish_table(lt::kFinishTableFloats);
-    if (!img || !read_floats(env, jgrade, grade, lt::kGradeFloats) || !read_floats(env, jlook, look, 15) ||
+    if (!img || !read_floats(env, jgrade, grade, lt::kGradeFloats) || !read_look(env, jlook, look) ||
         !read_floats(env, jfinish, finish, lt::kFinishFloats) ||
         !read_floats(env, jfinishTable, finish_table.data(), lt::kFinishTableFloats))
         return jstr(env, "bad arguments");
@@ -1333,6 +1586,8 @@ NATIVE(jstring, develop)(JNIEnv* env, jobject, jlong imageId, jfloatArray jgrade
     spk::RenderParams p;
     if (!read_rebate(env, jrebate, jrebateNumbers, p)) return jstr(env, "bad arguments");
     p.use_spectral_lut = false;
+    p.film_stock = str(env, film);
+    const bool lut_stock = spk::lut::is_lut_stock(p.film_stock);
     LOGI("%s lane=%d source=%dx%d exact_spectral=1", photoMode == 0 ? "PHOTO_FULL" : "PHOTO_PREVIEW_FULL",
          (int)lane, img->width, img->height);
     int out_w = img->width, out_h = img->height;
@@ -1356,7 +1611,6 @@ NATIVE(jstring, develop)(JNIEnv* env, jobject, jlong imageId, jfloatArray jgrade
         (int)info.width != out_w || (int)info.height != out_h)
         return jstr(env, "bitmap does not match the picture");
 
-    p.film_stock = str(env, film);
     p.print_stock = str(env, paper);
     p.scan_film = scanFilm == JNI_TRUE;
     // Scene corrections precede optional reference metering. Saved-photo
@@ -1390,6 +1644,7 @@ NATIVE(jstring, develop)(JNIEnv* env, jobject, jlong imageId, jfloatArray jgrade
     p.glare_amount = look[11];
     p.unsharp_mask = look[12] > 0.5f;
     p.film_format_mm = look[13] > 0.0f ? look[13] : 35.0f;
+    p.lut_intensity = look[kLookIntensity];
     p.seed = (uint64_t)seed;
 
     jmethodID on_stage = nullptr;
@@ -1404,63 +1659,76 @@ NATIVE(jstring, develop)(JNIEnv* env, jobject, jlong imageId, jfloatArray jgrade
     if (!float_image && AndroidBitmap_lockPixels(env, bitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS)
         return jstr(env, "bitmap could not be written");
     try {
-        // A proof source may be a fresh scaled copy of the same photograph.
-        // Fingerprint its exact float bytes and grade, not its registry handle,
-        // so print-only edits can safely reuse the developed negative.
-        uint64_t fingerprint = 14695981039346656037ULL;
-        const auto hash_bytes = [&](const void* data, size_t length) {
-            const auto* bytes = static_cast<const uint8_t*>(data);
-            for (size_t i = 0; i < length; ++i) {
-                fingerprint ^= bytes[i];
-                fingerprint *= 1099511628211ULL;
-            }
-        };
-        hash_bytes(img->rgb.data(), img->rgb.size() * sizeof(float));
-        hash_bytes(grade, sizeof grade);
-        const int64_t source_key = lane == 1 ? (int64_t)(fingerprint & INT64_MAX) : -1;
-        std::vector<float> graded(img->rgb.size());
-        lt::grade_image(grade, img->rgb.data(), graded.data(), img->width, img->height);
-        const spk::CancelFn cancel = [&cancel_flag] { return cancel_flag.load(); };
-        // the engine calls its tap on this thread, between stages
-        const spk::TapFn tap = [&](const char* name, const float* r, const float* g, const float* b, int w, int h) {
-            // A finished print is encoded here, from the engine's last linear picture, by the code the
-            // preview runs; the engine is then given no bitmap to write.
-            if ((finished || float_output) && !std::strcmp(name, "rgb_out_linear") &&
-                w == (int)info.width && h == (int)info.height) {
-                if (!float_output) {
-                    lt::finish_planes(finish, finish_table.data(), r, g, b, w, h, (uint8_t*)pixels, p.output_cctf_encoding);
-                } else if (float_image) {
-                    lt::finish_float_planes(finish, finish_table.data(), r, g, b, w, h, float_image->rgb.data());
-                    if (p.output_cctf_encoding) {
-                        for (float& value : float_image->rgb) value = spk::output_encode(value, p.output_color_space);
-                    }
-                } else {
-                    std::vector<float> rgb((size_t)w * h * 3);
-                    lt::finish_float_planes(finish, finish_table.data(), r, g, b, w, h, rgb.data());
-                    for (int y = 0; y < h; y++) {
-                        auto* row = reinterpret_cast<uint16_t*>(static_cast<uint8_t*>(pixels) + (size_t)y * info.stride);
-                        for (int x = 0; x < w; x++) {
-                            for (int c = 0; c < 3; c++) {
-                                const float value = rgb[((size_t)y * w + x) * 3 + c];
-                                row[x * 4 + c] = photo_half(p.output_cctf_encoding ?
-                                    spk::output_encode(value, p.output_color_space) : value);
+        if (lut_stock) {
+            // In place of the film and its paper: the cube, then the same finishing and encoding.
+            const spk::CancelFn cancel = [&cancel_flag] { return cancel_flag.load(); };
+            const auto table = lut_cube(env, p.film_stock, error);
+            if (table)
+                error = render_lut_stock(*table, img->rgb.data(), img->width, img->height, grade, p, finish,
+                                         finish_table.data(),
+                                         float_image || info.format == ANDROID_BITMAP_FORMAT_RGBA_F16 ? nullptr : (uint8_t*)pixels,
+                                         !float_image && info.format == ANDROID_BITMAP_FORMAT_RGBA_F16 ? (uint16_t*)pixels : nullptr,
+                                         info.stride, float_image ? float_image->rgb.data() : nullptr, cancel);
+            if (error.empty() && on_stage) env->CallVoidMethod(listener, on_stage, 4);
+        } else {
+            // A proof source may be a fresh scaled copy of the same photograph.
+            // Fingerprint its exact float bytes and grade, not its registry handle,
+            // so print-only edits can safely reuse the developed negative.
+            uint64_t fingerprint = 14695981039346656037ULL;
+            const auto hash_bytes = [&](const void* data, size_t length) {
+                const auto* bytes = static_cast<const uint8_t*>(data);
+                for (size_t i = 0; i < length; ++i) {
+                    fingerprint ^= bytes[i];
+                    fingerprint *= 1099511628211ULL;
+                }
+            };
+            hash_bytes(img->rgb.data(), img->rgb.size() * sizeof(float));
+            hash_bytes(grade, sizeof grade);
+            const int64_t source_key = lane == 1 ? (int64_t)(fingerprint & INT64_MAX) : -1;
+            std::vector<float> graded(img->rgb.size());
+            lt::grade_image(grade, img->rgb.data(), graded.data(), img->width, img->height);
+            const spk::CancelFn cancel = [&cancel_flag] { return cancel_flag.load(); };
+            // the engine calls its tap on this thread, between stages
+            const spk::TapFn tap = [&](const char* name, const float* r, const float* g, const float* b, int w, int h) {
+                // A finished print is encoded here, from the engine's last linear picture, by the code the
+                // preview runs; the engine is then given no bitmap to write.
+                if ((finished || float_output) && !std::strcmp(name, "rgb_out_linear") &&
+                    w == (int)info.width && h == (int)info.height) {
+                    if (!float_output) {
+                        lt::finish_planes(finish, finish_table.data(), r, g, b, w, h, (uint8_t*)pixels, p.output_cctf_encoding);
+                    } else if (float_image) {
+                        lt::finish_float_planes(finish, finish_table.data(), r, g, b, w, h, float_image->rgb.data());
+                        if (p.output_cctf_encoding) {
+                            for (float& value : float_image->rgb) value = spk::output_encode(value, p.output_color_space);
+                        }
+                    } else {
+                        std::vector<float> rgb((size_t)w * h * 3);
+                        lt::finish_float_planes(finish, finish_table.data(), r, g, b, w, h, rgb.data());
+                        for (int y = 0; y < h; y++) {
+                            auto* row = reinterpret_cast<uint16_t*>(static_cast<uint8_t*>(pixels) + (size_t)y * info.stride);
+                            for (int x = 0; x < w; x++) {
+                                for (int c = 0; c < 3; c++) {
+                                    const float value = rgb[((size_t)y * w + x) * 3 + c];
+                                    row[x * 4 + c] = photo_half(p.output_cctf_encoding ?
+                                        spk::output_encode(value, p.output_color_space) : value);
+                                }
+                                row[x * 4 + 3] = 0x3c00;
                             }
-                            row[x * 4 + 3] = 0x3c00;
                         }
                     }
                 }
-            }
-            if (!on_stage) return;
-            int stage = 0;
-            if (!std::strcmp(name, "log_e_film")) stage = 1;
-            else if (!std::strcmp(name, "cmy_film")) stage = 2;
-            else if (!std::strcmp(name, "cmy_print")) stage = 3;
-            else if (!std::strcmp(name, "rgb_out_linear")) stage = 4;
-            if (stage) env->CallVoidMethod(listener, on_stage, stage);
-        };
-        if (!engine.render(graded.data(), img->width, img->height, source_key, p,
-                           (finished || float_output) ? nullptr : (uint8_t*)pixels, error, &cancel, tap, lane == 1) && error.empty())
-            error = "the engine stopped";
+                if (!on_stage) return;
+                int stage = 0;
+                if (!std::strcmp(name, "log_e_film")) stage = 1;
+                else if (!std::strcmp(name, "cmy_film")) stage = 2;
+                else if (!std::strcmp(name, "cmy_print")) stage = 3;
+                else if (!std::strcmp(name, "rgb_out_linear")) stage = 4;
+                if (stage) env->CallVoidMethod(listener, on_stage, stage);
+            };
+            if (!engine.render(graded.data(), img->width, img->height, source_key, p,
+                               (finished || float_output) ? nullptr : (uint8_t*)pixels, error, &cancel, tap, lane == 1) && error.empty())
+                error = "the engine stopped";
+        }
     } catch (const std::bad_alloc&) {
         error = "out of memory";
     } catch (const std::string& e) {

@@ -91,4 +91,26 @@ inline bool bake_photo_preview_lut(spk::Engine& engine, const spk::RenderParams&
     out = std::move(result);
     return true;
 }
+
+// The same cube for a stock that is a colour table: `point` takes one node of
+// the signed-log grid, graded scene-linear, to linear output RGB. The scene
+// grade and manual EV stay on the GPU, before the cube, as for any stock.
+inline bool bake_photo_preview_cube_from_point(int size, const PointFn& point, VideoLut& out, std::string& error) {
+    if (size < 17 || size > 129) { error = "photo preview cube size must be 17..129"; return false; }
+    VideoLut result;
+    result.size = size;
+    result.rgb.resize((size_t)size * size * size * 3);
+    for (int r = 0; r < size; ++r)
+        for (int g = 0; g < size; ++g)
+            for (int b = 0; b < size; ++b) {
+                const size_t i = ((size_t)r * size * size + (size_t)g * size + b) * 3;
+                const float in[3] = {photo_preview_unshape(float(r)/(size-1)), photo_preview_unshape(float(g)/(size-1)),
+                                     photo_preview_unshape(float(b)/(size-1))};
+                point(in, &result.rgb[i]);
+            }
+    for (float v : result.rgb)
+        if (!std::isfinite(v)) { error = "non-finite photo preview cube"; return false; }
+    out = std::move(result);
+    return true;
+}
 } // namespace lt

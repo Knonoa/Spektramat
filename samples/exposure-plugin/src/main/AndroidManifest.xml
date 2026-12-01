@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="Spektramat 曝光计算插件" android:allowBackup="false">
+        <service android:name=".ExposureService" android:exported="true">
+            <intent-filter>
+                <action android:name="com.spektra.latent.plugin.TOOL_SERVICE_V1" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

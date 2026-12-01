@@ -107,6 +107,10 @@ struct RenderParams {
     std::string film_stock = "kodak_portra_400";
     std::string print_stock = "kodak_portra_endura";
     bool scan_film = false;               // io.scan_film: no print, scan the film itself
+    // lut_stock.hpp: how much of a LUT stock's look is taken, 0 the bare
+    // scene, 1 the whole look, up to 2 beyond it. The spectral engine does
+    // not read this.
+    float lut_intensity = 1.0f;
 
     // camera
     float exposure_ev = 0.0f;             // camera.exposure_compensation_ev

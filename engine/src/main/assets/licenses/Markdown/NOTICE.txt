@@ -1,0 +1,10 @@
+Markwon 4.6.2 (core, ext-tables, ext-strikethrough)
+Copyright 2019 Dimitry Ivanov (mail@dimitryivanov.ru)
+https://github.com/noties/Markwon/tree/v4.6.2
+Apache License 2.0; see Markwon-LICENSE.txt.
+
+commonmark-java 0.13.0 (core, GFM tables, GFM strikethrough)
+https://github.com/atlassian/commonmark-java/tree/commonmark-parent-0.13.0
+BSD 2-Clause; see commonmark-LICENSE.txt.
+
+Used to render Xiaofei chat Markdown. No upstream source changes.

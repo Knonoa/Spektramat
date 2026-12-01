@@ -1,0 +1,12 @@
+{
+  "api": 1,
+  "id": "ext-studio",
+  "name": "工作室速览",
+  "version": "1.0.0",
+  "description": "查看当前项目、冲印队列和最近导入的照片。",
+  "actions": [
+    { "name": "projects", "label": "打开冲印室", "target": "library__projects" },
+    { "name": "prints", "label": "打开冲印队列", "target": "prints__queue" },
+    { "name": "photos", "label": "查询照片", "target": "library__photos" }
+  ]
+}

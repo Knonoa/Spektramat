@@ -15,4 +15,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Spektramat"
-include(":engine", ":app")
+include(":engine", ":plugin-api", ":mcp", ":agent", ":core", ":app")
+include(":samples:exposure-plugin")
