@@ -1,0 +1,126 @@
+{
+  "projectId": "32e605c5bcab461689610e66cf5ed3a7",
+  "music": {
+    "prompt": "Create ONE exactly 30-second instrumental premium smartphone app launch advertisement score, 120 BPM 4/4, no vocals, no lyrics, no speech. Sophisticated cinematic electronica with tactile felt piano, warm analog bass, delicate mallet motifs, organic brushed drums, restrained string swells and sparkling glass accents. Must develop continuously as a through-composed miniature, NEVER repeat the same short beat or melodic loop for the whole track. Precise dramatic structure: 0-2s intimate single glass/piano gesture and subtle reverse swell; 2-6s introduce syncopated plucked motif and warm bass, light sparse percussion; 6-10s brighter answering melody and new harmony as AI assistant appears; 10-14s evolving strings and wider rhythm with a small fill at 13.5s; 14-18s brief half-time spacious harmonic lift, airy arpeggio, lower drums; 18-20.5s fastest energetic passage with crisp sixteenth-note ticking film-projector-like percussion and descending sparkling run; 20.5-22s beautiful short suspended breakdown for a date close-up; 22-26s confident new rhythmic variation, quick camera-shutter-like percussion accents at 24 and 25s; 26-29s uplifting warm resolving chord and signature three-note piano motif; 29-30s natural graceful reverb tail, no abrupt cutoff. Keep 1-4kHz center uncluttered for spoken Mandarin narration, instrumental master with dynamic detail and controlled low end, no wall of sound, no distortion, no epic trailer horns, no generic four-on-floor repetition. Original commercial underscore, polished recording, musical beginning middle ending.",
+    "model": "vocal-music",
+    "task": {
+      "projectId": "32e605c5bcab461689610e66cf5ed3a7",
+      "kind": "audio",
+      "schema_version": 1,
+      "status": "accepted",
+      "task_id": "20261201134403843337498",
+      "tool_call_id": "spektramat-promo-audio-v2-music-20261201"
+    }
+  },
+  "voice": {
+    "model": "speech-2.8-hd",
+    "voiceId": "danya_xuejie",
+    "speed": 1.08,
+    "cues": [
+      {
+        "start": 0.15,
+        "end": 1.9,
+        "text": "让暗房，听懂你。",
+        "task": {
+          "projectId": "32e605c5bcab461689610e66cf5ed3a7",
+          "kind": "audio",
+          "schema_version": 1,
+          "status": "accepted",
+          "task_id": "20261201134403954687498",
+          "tool_call_id": "spektramat-promo-audio-v2-voice-1-20261201"
+        }
+      },
+      {
+        "start": 2.1,
+        "end": 5.9,
+        "text": "快速预览胶片色彩，原片完整冲印。",
+        "task": {
+          "projectId": "32e605c5bcab461689610e66cf5ed3a7",
+          "kind": "audio",
+          "schema_version": 1,
+          "status": "accepted",
+          "task_id": "20261201134403731117498",
+          "tool_call_id": "spektramat-promo-audio-v2-voice-2-20261201"
+        }
+      },
+      {
+        "start": 6.1,
+        "end": 9.9,
+        "text": "告诉小菲你的想法，一句话，批量处理。",
+        "task": {
+          "projectId": "32e605c5bcab461689610e66cf5ed3a7",
+          "kind": "audio",
+          "schema_version": 1,
+          "status": "accepted",
+          "task_id": "20261201134403694807498",
+          "tool_call_id": "spektramat-promo-audio-v2-voice-3-20261201"
+        }
+      },
+      {
+        "start": 10.1,
+        "end": 13.9,
+        "text": "任务持续执行，随时回来查看进度。",
+        "task": {
+          "projectId": "32e605c5bcab461689610e66cf5ed3a7",
+          "kind": "audio",
+          "schema_version": 1,
+          "status": "accepted",
+          "task_id": "20261201134403522297498",
+          "tool_call_id": "spektramat-promo-audio-v2-voice-4-20261201"
+        }
+      },
+      {
+        "start": 14.1,
+        "end": 17.9,
+        "text": "自由切换模型，连接外部智能体。",
+        "task": {
+          "projectId": "32e605c5bcab461689610e66cf5ed3a7",
+          "kind": "audio",
+          "schema_version": 1,
+          "status": "accepted",
+          "task_id": "20261201134503259647498",
+          "tool_call_id": "spektramat-promo-audio-v2-voice-5-20261201"
+        }
+      },
+      {
+        "start": 18.1,
+        "end": 21.9,
+        "text": "胶片、片边、日期，定格你的风格。",
+        "task": {
+          "projectId": "32e605c5bcab461689610e66cf5ed3a7",
+          "kind": "audio",
+          "schema_version": 1,
+          "status": "accepted",
+          "task_id": "20261201134503973407498",
+          "tool_call_id": "spektramat-promo-audio-v2-voice-6-20261201"
+        }
+      },
+      {
+        "start": 22.1,
+        "end": 25.9,
+        "text": "整卷观片，手机拍摄，相机联机。",
+        "task": {
+          "projectId": "32e605c5bcab461689610e66cf5ed3a7",
+          "kind": "audio",
+          "schema_version": 1,
+          "status": "accepted",
+          "task_id": "20261201134503616807498",
+          "tool_call_id": "spektramat-promo-audio-v2-voice-7-20261201"
+        }
+      },
+      {
+        "start": 26.15,
+        "end": 29.65,
+        "text": "你的照片，你的暗房。现在，交给小菲。",
+        "task": {
+          "projectId": "32e605c5bcab461689610e66cf5ed3a7",
+          "kind": "audio",
+          "schema_version": 1,
+          "status": "accepted",
+          "task_id": "20261201134503800827498",
+          "tool_call_id": "spektramat-promo-audio-v2-voice-8-20261201"
+        }
+      }
+    ]
+  }
+}

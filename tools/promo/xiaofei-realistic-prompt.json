@@ -1,0 +1,18 @@
+{
+  "model": "doubao-seedream-5-5",
+  "prompt": "Create ONE photorealistic full-length studio fashion portrait / realistic digital human of Xiaofei, an original fictional ADULT East Asian female darkroom assistant aged about 26. This must look like a real adult woman wearing a beautifully tailored cosplay costume, photographed on a premium studio camera; human realism is the primary requirement. Costume and color identity ONLY from {{Node i-T23lcprwey}}: short chestnut/auburn jaw-length bob with individual natural hair strands, subtle side bangs, tiny amber hair clip, small cream scalloped lace maid headband, muted plum-purple knee-length puff-sleeve dress, modest cream Peter Pan collar with narrow amber ribbon, fitted cream cotton bib apron with delicate scalloped hem and waist ties, opaque dark plum stockings and brown leather Mary Jane shoes. IGNORE the reference illustration's cartoon face and body proportions. Use real adult 7.5-head anatomy, normal-sized head, normal-sized warm brown human eyes, natural nose and lips, authentic bone structure, subtle tasteful makeup, real skin pores and fine facial texture, realistic hands and five fingers. No doll face, no anime eyes, no childlike head, no Pixar, no chibi, no caricature, no miniature toy, no cartoon rendering. Three-quarter body angle about15degrees, face looking directly at camera with a small relaxed friendly professional smile. Left hand at waist gently holds a short real translucent amber35mm film strip with plausible edge perforations; right hand relaxed open welcoming gesture away from torso. Both shoes, both hands, headband and film entirely visible. Entire body centered, 8percent clear margin above head and below shoes, single character fills82percent of 2:3 canvas. Real cloth weight and folds, fine cotton weave, authentic seams and lace, soft worn leather, physically plausible proportions and limb joints. Premium studio softbox light from upper left, soft neutral fill and delicate warm rim light, balanced exposure, realistic shadows on clothing, photographic85mm lens aesthetic, deep enough focus for whole character. True TRANSPARENT alpha background, isolated clean cutout, no set, no room, no floor, no cast shadow on background, no baked checkerboard. Fully covered tasteful outfit, no exaggerated body features, no sexualized styling. Single continuous full-body portrait, no collage, no turnaround, no panels, no duplicate character. No words, no letters, no logos, no watermark. Final should be indistinguishable in visual style from a carefully lit photograph of an adult professional cosplayer, not a stylized animated character.",
+  "reference": [
+    "i-T23lcprwey"
+  ],
+  "node": "i-iDyz7mXIYc",
+  "task": "20261201130703559337498",
+  "resource": "res_72eebd7f37114af68d4572d6d0c67fd0",
+  "file": "xiaofei-realistic-fullbody.png",
+  "params": {
+    "ratio": "2:3",
+    "background": "transparent",
+    "count": 1
+  },
+  "replaces": "i-6DGh3dlHUG",
+  "note": "User requested photoreal adult cosplay, replacing rejected chibi 3D style. Deliverable is an RGBA rendered image, not a rigged mesh."
+}

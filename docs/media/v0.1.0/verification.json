@@ -1,0 +1,386 @@
+{
+  "videos": [
+    {
+      "file": "spektramat-v010-landscape.mp4",
+      "width": 1920,
+      "height": 1080,
+      "fps": 24.0,
+      "frames": 720,
+      "duration": "00:00:30.00",
+      "audio": "AAC stereo 48000 Hz",
+      "fullDecode": "passed",
+      "blackFrameCount": 0,
+      "bytes": 5007005,
+      "sha256": "d11097e4a15715244e3011def5c9f9978ef12c446f24db19ad21e127706089f5"
+    },
+    {
+      "file": "spektramat-v010-portrait.mp4",
+      "width": 1080,
+      "height": 1920,
+      "fps": 24.0,
+      "frames": 720,
+      "duration": "00:00:30.00",
+      "audio": "AAC stereo 48000 Hz",
+      "fullDecode": "passed",
+      "blackFrameCount": 0,
+      "bytes": 6186366,
+      "sha256": "a88213c8dee3a273a89029ee12f8b448badf895380538363295bc710d61fdd6a"
+    }
+  ],
+  "characters": [
+    {
+      "file": "xiaofei-2d-fullbody.png",
+      "size": [
+        1664,
+        2496
+      ],
+      "mode": "RGBA",
+      "alphaRange": [
+        0,
+        255
+      ],
+      "subjectBounds": [
+        331,
+        158,
+        1336,
+        2371
+      ],
+      "sha256": "56e9cd6dbfeaa825b82a0210e5cc0a58990a68cf4d26bc13bb5e9020ebf22012"
+    },
+    {
+      "file": "xiaofei-realistic-fullbody.png",
+      "size": [
+        1664,
+        2496
+      ],
+      "mode": "RGBA",
+      "alphaRange": [
+        0,
+        255
+      ],
+      "subjectBounds": [
+        338,
+        198,
+        1332,
+        2365
+      ],
+      "sha256": "bbad86cccc29c99c6505b7d2ccb8cac239f82bd6aba5ba0382219622a1b4867f"
+    }
+  ],
+  "assets": [
+    {
+      "file": "01-portra.jpg",
+      "bytes": 251218,
+      "sha256": "8c2f32831a75fe766049a29a33be6ac2f0b02178befb4933c940ef4586a4b9af"
+    },
+    {
+      "file": "02-gold.jpg",
+      "bytes": 247080,
+      "sha256": "a1f2a6d9d4eeccfd04393aee8c1b18ecc9a51f4b77dc310008f9f394a2a792c2"
+    },
+    {
+      "file": "03-velvia.jpg",
+      "bytes": 256660,
+      "sha256": "84cc53aeeee75bc9fae45c03e83b89f988221da5628834826818f67bf4ba8bda"
+    },
+    {
+      "file": "04-trix.jpg",
+      "bytes": 203343,
+      "sha256": "c3a2ba2e286d4558edec1ac6dd5a1d3d426e39d3a465844c4df4b4275c7dc1f1"
+    },
+    {
+      "file": "05-strip.jpg",
+      "bytes": 253595,
+      "sha256": "a174695c3e7ff704a114093d5a83e6a0eddd19694690e121492e1a43330f57b4"
+    },
+    {
+      "file": "06-filed.jpg",
+      "bytes": 212361,
+      "sha256": "3a889548232f7e9197b9a52d88ddad5dd1203218ae93e2057d1afc9120f16558"
+    },
+    {
+      "file": "07-date.jpg",
+      "bytes": 257121,
+      "sha256": "166abcd849fe4b5385bdebb55ae9c88d021b33b5513af96f7682121a214add3f"
+    },
+    {
+      "file": "archival-recipes.json",
+      "bytes": 38674,
+      "sha256": "d2240a80e9eede703824beb6e7dce4b16f1da8db4c26b086b6407e362d858584"
+    },
+    {
+      "file": "audio-v2-production.json",
+      "bytes": 11499,
+      "sha256": "a5ca37d75509fc93d47cdf08862fed99894030d97babd08fe85ea4106da83d10"
+    },
+    {
+      "file": "camera.jpg",
+      "bytes": 192121,
+      "sha256": "ccbaabf9effa021b4532481e41f1038cd00d406dc7729016a815a6d0586c2766"
+    },
+    {
+      "file": "character-transform.json",
+      "bytes": 360,
+      "sha256": "6600bf333e6c648eb69644bebd88cb6b20db5f328fd938612ab82197291328df"
+    },
+    {
+      "file": "cover-landscape.jpg",
+      "bytes": 253999,
+      "sha256": "5bd5e3500cb6c296f3963874673d0765ccd66e9330c491fe5a899383067d79d1"
+    },
+    {
+      "file": "cover-portrait.jpg",
+      "bytes": 289036,
+      "sha256": "0a3fb5896ed0757fd3737cc5ca8112d19848d1d9bdcb9a22851d29db577f186d"
+    },
+    {
+      "file": "creative.jpg",
+      "bytes": 260010,
+      "sha256": "06fcb7f8fc65fc5a8f50f27b46b73087132175b54d9e900963700cd72403f027"
+    },
+    {
+      "file": "features-xiaofei.jpg",
+      "bytes": 215198,
+      "sha256": "2c63cab5dbb33d2c9f8c05f018dcc21b34867f31ffdb82ddf0a7c8c4bdcfb981"
+    },
+    {
+      "file": "film.jpg",
+      "bytes": 296805,
+      "sha256": "b9158eb030109e38cbe0ff2a9d0cb04f9c89d1c1f4eef80e4320d50698e9cdde"
+    },
+    {
+      "file": "grsai-poster-portrait-production.json",
+      "bytes": 1040,
+      "sha256": "c8096d67ee366bb33f221eae670d66066313590ef07798f1a8e6a745fed8146d"
+    },
+    {
+      "file": "grsai-poster-portrait-stage.jpg",
+      "bytes": 241481,
+      "sha256": "00b6d20d9999b1299688311182ec57b219245829a0dcbc0874eecddefb251fcc"
+    },
+    {
+      "file": "grsai-poster-production.json",
+      "bytes": 1062,
+      "sha256": "ac52c5cc62f99f6e8fc6367fe148a39a6b3b6504235c965b0ea108573a00d54f"
+    },
+    {
+      "file": "grsai-poster-stage.jpg",
+      "bytes": 257689,
+      "sha256": "19302aa6ce7adb7aa485cd431a4040a8751da75a2c3e853126769ff363b937d4"
+    },
+    {
+      "file": "libtv-sources.json",
+      "bytes": 2667,
+      "sha256": "7363e50848270afcfa812a0766a2dd5f44d9065e2bb6eb27be7aaf8b2e9beb0c"
+    },
+    {
+      "file": "models.jpg",
+      "bytes": 99617,
+      "sha256": "9939d4f9bea27e5d97a03bf1319024e640c79fa2ce2629afcbd651e4de7344ed"
+    },
+    {
+      "file": "monitor.jpg",
+      "bytes": 166793,
+      "sha256": "1f8deb773a51570b29e17564d69c0ef011b292a25c6c4749ead70a6ce196317b"
+    },
+    {
+      "file": "pet-clips.json",
+      "bytes": 688,
+      "sha256": "3e44cffa08debc89f0c941911ef8495307666f8e41dd0b606d0a5c4d1c4cc9ed"
+    },
+    {
+      "file": "pet-done_cheer-0.png",
+      "bytes": 993,
+      "sha256": "d2a401bbdc758fd2d29582154d2f97605d3097a75ddbf2b4454b19943d424a54"
+    },
+    {
+      "file": "pet-done_cheer-1.png",
+      "bytes": 1056,
+      "sha256": "76035caa27eab02be489939af68a1f9dacf12f2287e1635007a18689c4fd6377"
+    },
+    {
+      "file": "pet-done_cheer-2.png",
+      "bytes": 1020,
+      "sha256": "e7dbc338dc84f71b993d02afb4d378b159b0bbbe8344b4a360a6eebe51a67e48"
+    },
+    {
+      "file": "pet-done_cheer-3.png",
+      "bytes": 1041,
+      "sha256": "e1909e5b23a74b656e7b64ca4803ba381b2359b2ddea3983ebdd051227ba29d3"
+    },
+    {
+      "file": "pet-done_cheer-4.png",
+      "bytes": 900,
+      "sha256": "e63630113d762c79427959912bcc7f82ee38dac759269f4d9c2252336b73b694"
+    },
+    {
+      "file": "pet-idle_breathe-0.png",
+      "bytes": 906,
+      "sha256": "086026ee6ed32b9dd64f29ae18d3557be6bb2309293b1ebca3837edcd8aa9173"
+    },
+    {
+      "file": "pet-idle_breathe-1.png",
+      "bytes": 894,
+      "sha256": "e0f727a0df869af20de962a7c5c5e6421e373bad976e1aa8fa5115c8e725e68a"
+    },
+    {
+      "file": "pet-idle_breathe-2.png",
+      "bytes": 906,
+      "sha256": "086026ee6ed32b9dd64f29ae18d3557be6bb2309293b1ebca3837edcd8aa9173"
+    },
+    {
+      "file": "pet-idle_breathe-3.png",
+      "bytes": 894,
+      "sha256": "e0f727a0df869af20de962a7c5c5e6421e373bad976e1aa8fa5115c8e725e68a"
+    },
+    {
+      "file": "pet-idle_breathe-4.png",
+      "bytes": 906,
+      "sha256": "086026ee6ed32b9dd64f29ae18d3557be6bb2309293b1ebca3837edcd8aa9173"
+    },
+    {
+      "file": "pet-idle_breathe-5.png",
+      "bytes": 894,
+      "sha256": "e0f727a0df869af20de962a7c5c5e6421e373bad976e1aa8fa5115c8e725e68a"
+    },
+    {
+      "file": "pet-idle_breathe-6.png",
+      "bytes": 906,
+      "sha256": "086026ee6ed32b9dd64f29ae18d3557be6bb2309293b1ebca3837edcd8aa9173"
+    },
+    {
+      "file": "pet-idle_breathe-7.png",
+      "bytes": 894,
+      "sha256": "e0f727a0df869af20de962a7c5c5e6421e373bad976e1aa8fa5115c8e725e68a"
+    },
+    {
+      "file": "pet-think_ask-0.png",
+      "bytes": 925,
+      "sha256": "0b502c10648deae0117e222fecf33ff32207fd7589b16353eee77fe507b77214"
+    },
+    {
+      "file": "pet-think_ask-1.png",
+      "bytes": 928,
+      "sha256": "740e706204bab0edc079be08ead95aa5359e6715c76b4c2ca98c1610c351d8a4"
+    },
+    {
+      "file": "pet-think_ask-2.png",
+      "bytes": 925,
+      "sha256": "552f1163447d6bea7923fd54047fc3bae57e9da8e1ccc359f57eb9dba5ef0e5f"
+    },
+    {
+      "file": "pet-work_scan-0.png",
+      "bytes": 931,
+      "sha256": "6c435219f82b53165b3740ac2474a3eac8731cc80b0336094f86e90b8942d0c5"
+    },
+    {
+      "file": "pet-work_scan-1.png",
+      "bytes": 901,
+      "sha256": "0cc7c356e3dd5880955070244004ed3b9a5f8b60b59a6efb2e9fb7582d214289"
+    },
+    {
+      "file": "pet-work_scan-2.png",
+      "bytes": 927,
+      "sha256": "2e0eb7419ffcd9e6d53dee60aaff326174a6f7e9bcff6f176c85b660010afd5f"
+    },
+    {
+      "file": "pet-work_scan-3.png",
+      "bytes": 900,
+      "sha256": "4d9986284f744109c7f5e9ec9e256366555ca95d03cf9f88ffabd98dd10de0f1"
+    },
+    {
+      "file": "production.md",
+      "bytes": 6334,
+      "sha256": "c65d2b676f9e9da7fded224e526905a795d84fa0c9282bc6de9ccec0f6c3f5e5"
+    },
+    {
+      "file": "queue.jpg",
+      "bytes": 136104,
+      "sha256": "3f513b9e385864f3fbcbab078044dbdb16f0e797480f8cef159cc7cfed1309ff"
+    },
+    {
+      "file": "settings.jpg",
+      "bytes": 137708,
+      "sha256": "634ffc034a135a062ed318d7a12039d1ec380546a7ae5c91241e777d3d77d0c8"
+    },
+    {
+      "file": "sources.json",
+      "bytes": 6551,
+      "sha256": "bc11ef86cdce287335cd47a4c5c826287122e70956f91a7c53266f62f8561828"
+    },
+    {
+      "file": "spektramat-grsai-poster-landscape.jpg",
+      "bytes": 694359,
+      "sha256": "50d621302eb1640136c854ec543901de9b9d3018c2e334e75c9badbc8fafa12f"
+    },
+    {
+      "file": "spektramat-grsai-poster-landscape.png",
+      "bytes": 1443135,
+      "sha256": "56c3b9cc290bcb56cd5ac7457be899c8dde1e9041560e1f76922653c0fdf2491"
+    },
+    {
+      "file": "spektramat-grsai-poster-portrait.jpg",
+      "bytes": 739128,
+      "sha256": "5efff3ff8cdc6c06c8d274bb6d346e1da03a6d2575037472b2102d9f1d3b9275"
+    },
+    {
+      "file": "spektramat-grsai-poster-portrait.png",
+      "bytes": 1510935,
+      "sha256": "6777d5d55ec3ffc03cec4b6fa5d567289c79968b268fade970b58c50ef833140"
+    },
+    {
+      "file": "spektramat-narration.zh-CN.srt",
+      "bytes": 668,
+      "sha256": "6a5a699a9d0d667e5f07c88883f94a8b1e80cd62c6ad319df15481ed95153a0e"
+    },
+    {
+      "file": "spektramat-soundtrack-v2.m4a",
+      "bytes": 750163,
+      "sha256": "3c6756556742090d7683e5340f351c8632b53ea79551d9ae90c876c37759af60"
+    },
+    {
+      "file": "spektramat-v010-landscape.mp4",
+      "bytes": 5007005,
+      "sha256": "d11097e4a15715244e3011def5c9f9978ef12c446f24db19ad21e127706089f5"
+    },
+    {
+      "file": "spektramat-v010-portrait.mp4",
+      "bytes": 6186366,
+      "sha256": "a88213c8dee3a273a89029ee12f8b448badf895380538363295bc710d61fdd6a"
+    },
+    {
+      "file": "table.jpg",
+      "bytes": 144738,
+      "sha256": "fd19b7e0ad3162a76f15eeeeb61b48bb645aa2d3bc43482060f8eaa5996ca8b9"
+    },
+    {
+      "file": "xiaofei-2d-fullbody.png",
+      "bytes": 2103591,
+      "sha256": "56e9cd6dbfeaa825b82a0210e5cc0a58990a68cf4d26bc13bb5e9020ebf22012"
+    },
+    {
+      "file": "xiaofei-design.jpg",
+      "bytes": 141672,
+      "sha256": "bc4009f43908b2ea2f5023b3452c7473356ef0e859085113af6d793e8a090ffc"
+    },
+    {
+      "file": "xiaofei-pixel-reference.png",
+      "bytes": 5126,
+      "sha256": "6599d1b0922ced749e0984bbec9cd33a29ad358dc4fad961f9c913b5244e748a"
+    },
+    {
+      "file": "xiaofei-realistic-fullbody.png",
+      "bytes": 1475433,
+      "sha256": "bbad86cccc29c99c6505b7d2ccb8cac239f82bd6aba5ba0382219622a1b4867f"
+    },
+    {
+      "file": "xiaofei.jpg",
+      "bytes": 66468,
+      "sha256": "274d94d008e815ea704523a3fec1e6d9665c1ace493d5a6ab4d9624f8b724a01"
+    }
+  ],
+  "links": {
+    "checked": "README.md, README.en.md, production.md, tools/promo/README.md",
+    "missing": []
+  }
+}

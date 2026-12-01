@@ -1,28 +1,59 @@
 # Spektramat
 
-**把光谱胶片冲印带到 Android。**
+**你的照片，你的暗房。现在，也能让小菲帮你完成。**
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84.svg)
-[![Release](https://img.shields.io/badge/Release-0.1.0-green.svg)](https://github.com/Knonoa/Spektramat/releases/tag/v0.1.0)
+[![Releases](https://img.shields.io/badge/Android-Downloads-green.svg)](https://github.com/Knonoa/Spektramat/releases)
 
-中文 · [English](README.en.md) · **[下载 Android 版](https://github.com/Knonoa/Spektramat/releases/tag/v0.1.0)** · [观看介绍](https://github.com/Knonoa/Spektramat/releases/download/v0.1.0-preview.1/spektramat-intro.mp4)
+中文 · [English](README.en.md) · **[下载 Android 版](https://github.com/Knonoa/Spektramat/releases)** · [观看介绍](docs/media/v0.1.0/spektramat-v010-landscape.mp4)
 
-[![Spektramat：把光谱胶片冲印带到 Android](docs/media/spektramat-cover.jpg)](https://github.com/Knonoa/Spektramat/releases/download/v0.1.0-preview.1/spektramat-intro.mp4)
+[![Spektramat：把光谱胶片冲印带到 Android](docs/media/v0.1.0/cover-landscape.jpg)](docs/media/v0.1.0/spektramat-v010-landscape.mp4)
 
 从一张原片出发，调好曝光与颜色，挑选胶片，在放大机下决定相纸与滤色，最后冲印成片。Spektramat 把这一套流程装进手机：**25 款胶片、27 个 LUT 外观、9 款相纸、可保存的配方，以及完整照片引擎。** 照片处理在设备本地完成。
 
 它基于 [spektrafilm](https://github.com/andreavolpato/spektrafilm) 的光谱胶片模型，结合 [SpektraLab](https://github.com/JamesQiu2005/SpektraLab) 的原生参考实现和胶片、相纸资产。支持简体中文、繁体中文和英文，默认跟随系统语言，也可在设置中手动切换；其他系统语言默认使用英文。
 
+## 认识小菲，让暗房听懂你
+
+![小菲：对话、模型选择与后台冲印](docs/media/v0.1.0/features-xiaofei.jpg)
+
+**从“找到照片”到“批量冲印”，用一句话串起整个工作流。** 小菲是住在 App 里的像素女仆，也是通过 MCP 工具操作暗房的智能体。可以在侧边栏进入完整对话页，也可以点悬浮小菲打开轻量对话窗；支持 Markdown、历史会话、切换模型与思考程度。
+
+> “把这个项目里选中的照片套用 Portra 400，加上日期后背，再批量冲印。”
+>
+> 示例指令，实际执行以可用工具、服务商能力和必要的用户确认为准。
+
+| 你想做的事 | 小菲可以怎样帮忙 |
+| --- | --- |
+| 整理照片 | 查询项目、照片与编辑记录，打开指定照片 |
+| 完成一套效果 | 读取调节参数，选择胶片与相纸，调整曝光、片边和日期，保存或套用配方 |
+| 批量交付 | 对指定照片应用配方、提交冲印并查看队列进度 |
+| 继续创作 | 调用观片、拍摄、联机与设置工具；系统授权、硬件连接与敏感操作仍按提示确认 |
+
+**退出对话，她仍能继续。** 小菲由手机本地的 Ubuntu 24.04 用户态、PRoot、Node.js 和 DeepSeek Harness 驱动，会话与任务状态持久保存。切换页面或关闭对话窗后，可以回来查看进度；`…` 表示工作中，`?` 表示等待回答，`!` 表示有尚未查看的完成消息。Android 强行停止 App 或厂商电源限制可能中断运行，不承诺无限后台存活。
+
+**模型由你选择。** 支持 OpenAI、Claude、OpenCode Go、阿里云百炼、智谱、火山引擎与自定义服务商，配置 Base URL、API Key、默认模型和思考程度。首次开启需要解包本地环境，请预留至少 1 GiB 可用空间。可在设置中独立关闭小菲；也可将“智能体”设为默认进入页。
+
+**照片在本机处理，模型服务按需联网。** App 不设开发者后台。使用智能体时，对话和工具结果可能发送给你配置的模型服务商；图像传输取决于具体功能和授权。本机清空对话不会删除服务商已收到的数据。当前内置助手不能因此被当作拥有完整原片视觉的自动审片系统，具体能力见工具文档。
+
+### 让外部智能体也能操作这间暗房
+
+MCP 可独立开启，**不必同时运行小菲**；开启小菲会自动开启 MCP。外部智能体使用本机鉴权入口调用照片、项目、配方、冲印、观片等工具，USB 调试连接可通过 `adb forward` 转发。开发者可以加载声明式扩展或独立 Android 插件，让新增功能同时拥有界面与 MCP 工具。
+
+预装的风格匹配、逐步修图与曝光建议技能已改写为 App 的工具流程，保留上游 MIT 许可；它们不会给 App 增加尚不存在的去尘、AI 蒙版或 Lightroom 功能。
+
+[小菲使用说明、外部 MCP 连接与插件开发](docs/agent-mcp.zh-CN.md) · [本地运行环境与后台边界](docs/filin-ubuntu.zh-CN.md)
+
 ## 调好原片，再决定胶片
 
 ![冲印室：原图调节、胶片选择与放大机印相](docs/media/features-darkroom.jpg)
 
-五道工序，把原片变成自己的成片：
+四个主分区，把原片变成自己的成片：
 
-| 调节 | 胶片 | 质感 | 放大机 | 片边 |
-| --- | --- | --- | --- | --- |
-| 曝光、白平衡、曲线、HSL、色彩分级与暗角 | 25 款胶片、27 个 LUT 外观、片幅与配方 | 颗粒、光晕、层间效应与适用的相纸眩光 | 9 款相纸或直接扫描底片，调整印相曝光和黄／品红滤色 | 齿孔、片边文字、帧号、灰雾、漏光、片门与日期后背 |
+| 调节 | 胶片 | 创意 | 片边 |
+| --- | --- | --- | --- |
+| 原片曝光、白平衡、曲线与对应直方图、HSL、色彩分级 | 胶片与 LUT 型号；质感和放大机在此展开，控制颗粒、光晕、相纸与印相 | 柔焦、炫光、辉光，以及最多 5 张照片的多重曝光与位置变换 | 片边、齿孔、片门、帧号、漏光、日期后背与强度调节 |
 
 LUT 外观是颜色查找表形式的型号，排在胶片之后，卡片右下角标注 `lut`：由本项目的渲染数据烘成，带强度混合与独立的颗粒层，补上光谱引擎没有数据的胶片（Superia、Royal Gold、FP-100C、Astia、FP4、Delta 3200 等）和若干通用影调。见 [LUT 外观实现](docs/LUT外观实现-2026-11-30.zh-CN.md)。
 
@@ -41,7 +72,7 @@ LUT 外观是颜色查找表形式的型号，排在胶片之后，卡片右下�
 - **项目片库**：双列卡片与叠放缩略图，按日期归档导入照片，支持多选、配方和批量冲印。
 - **手机相机**：GPU 胶片实时取景、JPEG/RAW 拍摄、后台自动冲印与构图线；按设备能力提供镜头和手动控制，以及 1080p / 720p / 480p 视频选项。
 - **Sony USB 监视器**：USB 取景、参数读取、遥控快门与原片接收，把相机带入移动工作流。
-- **观片台**：在灯箱上拖动、缩放、旋转、吸附和整理照片，调节背光、用放大镜检查细节，再导出排布。
+- **观片台**：在灯箱上整理单张或整卷，按所选顺序排布照片，临时统一画幅与片边，切换正片／负片并自由设置每行数量；135 与无齿孔的 120 分别呈现，不覆盖已有编辑。
 - **在线更新**：侧边栏「设置」下方的「检查更新」读取 GitHub Release，展示更新说明、下载进度并调用系统安装。发现新版本时给出提醒，预览版可接收后续预览更新；下载会校验 SHA-256、应用包名与签名。
 
 ## 从光谱到成片
@@ -68,9 +99,9 @@ LUT 外观是颜色查找表形式的型号，排在胶片之后，卡片右下�
 
 需要 **Android 8.0+、OpenGL ES 3.0**；当前包含 `arm64-v8a` 与 `x86_64`，不包含 32 位 ARM。
 
-1. 在 [Release 的 Assets](https://github.com/Knonoa/Spektramat/releases/tag/v0.1.0) 下载并安装 **`Spektramat-v0.1.0.apk`**。
+1. 在 [Release 的 Assets](https://github.com/Knonoa/Spektramat/releases) 下载并安装 **`Spektramat-v0.1.0-preview.5.apk`**。已有预览版可在侧边栏「检查更新」直接覆盖安装，无需卸载。
 2. 进入「冲印室」，从相册、文件或其他应用导入照片。支持 JPEG、8/16 位 PNG、WebP、兼容的 TIFF 与 RAW，以及普通 8 位 SDR HEIC／HEIF（Android 9+）和 AVIF（Android 12+，取决于设备解码器）。带 Adobe XMP 或 ISO 21496-1 增益图的 HDR JPEG 可以导入：工作台使用低分辨率浮点代理，冲印回读原文件重建全尺寸 HDR。普通 JPEG 导出仍为 SDR；需要保留冲印后的浮点数据可选 DNG。高位深或 HDR HEIF／AVIF 暂不支持，会提示而不自动降精度。
-3. 依次调整 **调节 → 胶片 → 质感 → 放大机 → 片边**，点「冲印」选择尺寸和 JPEG（默认）、PNG 或 DNG 格式。
+3. 依次调整 **调节 → 胶片 → 创意（可选）→ 片边**，点「冲印」选择尺寸和 JPEG（默认）、PNG 或 DNG 格式。
 
 工作台可点「实况」播放兼容 Android Motion Photo 的内嵌视频。导入保留原文件，冲印处理静态封面。iPhone Live Photo 可以冲印收到的 HEIC／JPEG 封面，暂不支持配对独立 MOV 或导出实况。
 
@@ -79,7 +110,7 @@ Android 10 及以上通过 MediaStore 保存到 `Pictures/Spektramat`，JPEG／P
 <details>
 <summary>发布版身份与兼容性</summary>
 
-正式发布包使用**独立的 Release 签名**：应用 ID `com.spektra.latent`，应用内版本 `0.1.0`，版本代码 `5`。可与之前的调试预览包 `com.spektra.latent.dev` 并存，数据各自独立，正式包不会自动迁移预览包中的照片、配方或对话；后续覆盖更新必须保留相同包名与签名。
+当前发布 **preview.5** 沿用之前预览版的包名与签名：应用 ID `com.spektra.latent.dev`，应用内版本 `0.1.0-preview.5-dev`，版本代码 `6`，支持保留照片、配方、设置及对话覆盖更新。正式包 `com.spektra.latent` 是另一独立安装，数据不会自动互通；本次发布的 APK 面向原预览版更新。
 
 Android 模拟器已覆盖照片精度、曝光、代理、GPU 及后台队列。OnePlus 7 Pro 已验证 JPEG 原片先入库，并在允许完全后台行为后息屏完成冲印；硬件 RAW 拍摄、视频编码和 Sony USB 联机仍需更多真机验证。完整处理需要计算时间和内存；部分上游高级参数、自定义色彩空间与光源尚无界面入口。处理保持 float32；DNG 直接保存线性浮点样本，不经 F16 显示缓冲；JPEG／PNG 只在最终编码时转换为各自的文件范围和位深。没有可靠保精度解码器的输入格式会明确报错。
 
@@ -93,22 +124,20 @@ JPEG 使用 8 位 sRGB；PNG 使用 16 位无损编码，嵌入匹配输出色�
 
 ## 原片与项目，如何保存
 
-导入会**复制**原片到应用私有片库，编辑记录单独保存，不覆盖来源照片。默认按本地日期复用 `yyyy-MM-dd` 项目；指定已有项目时保留该目标。画框右下角的 **×** 需确认后才会移出工作台，原片和项目均保留。相机拍照后，未经滤镜处理的原片先写入系统相册 `DCIM/Spektramat Originals`，并存入片库；随后后台冲印，JPEG 成片另存到 `Pictures/Spektramat`。导出根据设备配置、温度和省电状态调整并发，不改变成片质量。「设置 → 默认进入页」可选工作台或相机。
+导入会**复制**原片到应用私有片库，编辑记录单独保存，不覆盖来源照片。默认按本地日期复用 `yyyy-MM-dd` 项目；指定已有项目时保留该目标。画框右下角的 **×** 需确认后才会移出工作台，原片和项目均保留。相机拍照后，未经滤镜处理的原片先写入系统相册 `DCIM/Spektramat Originals`，并存入片库；随后后台冲印，JPEG 成片另存到 `Pictures/Spektramat`。导出根据设备配置、温度和省电状态调整并发，不改变成片质量。「设置 → 默认进入页」可选工作台、相机或智能体；选择智能体需要先开启小菲。
 
 长按项目可选择「从 App 中删除」（持久隐藏，保留内部原片，目前没有恢复界面），或「从硬盘中删除」（二次确认后删除该项目内部原片、缩略图与编辑记录，失败项保留以便重试）。两者均保留导入来源、已导出的成片，以及同一日期目录中其他项目的照片。**卸载会清除私有片库和设置。** 路径与旧项目兼容说明见 [项目与日期目录](docs/项目删除与日期目录-2026-11-13.zh-CN.md)。
 
-## 观看介绍
+## 观看最新介绍
 
-| 版本 | 海报 | 介绍视频 |
+| 画幅 | 海报 | 30 秒宣传片 |
 | --- | --- | --- |
-| 横版 | [查看 JPG](docs/media/spektramat-cover.jpg) | [观看 / 下载](https://github.com/Knonoa/Spektramat/releases/download/v0.1.0-preview.1/spektramat-intro.mp4) · [仓库文件](docs/media/spektramat-intro.mp4) |
-| 竖版 | [查看 JPG](docs/media/spektramat-cover-portrait.jpg) | [观看 / 下载](https://github.com/Knonoa/Spektramat/releases/download/v0.1.0-preview.1/spektramat-intro-portrait.mp4) · [仓库文件](docs/media/spektramat-intro-portrait.mp4) |
+| 横版 16:9 | [查看](docs/media/v0.1.0/cover-landscape.jpg) | [播放 / 下载 MP4](docs/media/v0.1.0/spektramat-v010-landscape.mp4) |
+| 竖版 9:16 | [查看](docs/media/v0.1.0/cover-portrait.jpg) | [播放 / 下载 MP4](docs/media/v0.1.0/spektramat-v010-portrait.mp4) |
 
-## 用菲林操作暗房
+![小菲 2D 与写实全身造型](docs/media/v0.1.0/xiaofei-design.jpg)
 
-点击 App 内的女仆头像打开「菲林」，配置 OpenAI、Claude、OpenCode Go、阿里云百炼、智谱、火山引擎或自定义服务商后，即可用自然语言查询片库、调整照片、套用配方、排冲印队列或操作观片台。外部 Agent 也可通过 MCP 使用同一套工具。开发者可以添加声明式扩展，或编写独立的 Android 插件，提供自己的界面表单和工具逻辑。
-
-[菲林使用说明、外部 MCP 配置与插件开发](docs/agent-mcp.zh-CN.md)
+宣传角色提供 [2D 透明立绘](docs/media/v0.1.0/xiaofei-2d-fullbody.png) 与 [真人 Cosplay 风格透明图](docs/media/v0.1.0/xiaofei-realistic-fullbody.png)，用于视频合成；App 内仍使用像素小菲。写实图不是可绑定的三维模型。影片结合 MAGI-2 氛围片段、真实 App 截图与代码动画；示例指令及整卷示意均有标注，详见[提示词、来源与制作记录](docs/media/v0.1.0/production.md)。[旧版介绍](docs/media/spektramat-intro.mp4)保留作存档。
 
 ## 从源码构建
 
@@ -134,8 +163,10 @@ cd Spektramat
 | **[Little CMS 2.17](https://github.com/mm2/Little-CMS)、[LibTIFF 4.7.0](https://libtiff.gitlab.io/libtiff/)** | 原生 ICC 浮点色彩转换，以及 TIFF 8/16 位整数和 32 位浮点样本读取。DNG 浮点导出不会经过 F16 或 8 位显示缓冲；JPEG／PNG 在最终编码时转换。 |
 | **[libultrahdr](https://github.com/google/libultrahdr)、[libjpeg-turbo](https://github.com/libjpeg-turbo/libjpeg-turbo)** | 读取 JPEG 增益图及元数据，并解码主图与增益图。版本、来源和许可见[依赖记录](engine/src/main/cpp/third_party/hdr/VENDORED.md)。 |
 | **Markwon 4.6.2 / commonmark-java** | 小菲的 Markdown、表格与删除线显示；Apache-2.0 / BSD-2-Clause，声明见 `licenses/Markdown`。 |
+| **dsh-Go / DeepSeek Harness** | 参考 dsh-Go 的 Android PRoot 运行环境构建（上游 AGPL-3.0）；本地智能体引擎 DeepSeek Harness 为 MIT。Ubuntu、PRoot 与 Node.js 保留其各自组件许可及运行镜像内的声明，见[运行环境来源](docs/filin-ubuntu.zh-CN.md)。 |
+| **lightroom-style / lightroom-mcp** | 改写为 Spektramat 工具流程的三项内置修图技能，保留 [MIT 许可与固定来源](core/src/main/assets/skills/)。 |
 | **TeX Gyre Heros、DejaVu Sans Mono** | 片边字体，分别使用 GUST Font License 与 DejaVu 字体许可。 |
 
 完整声明见 [licenses](engine/src/main/assets/licenses/)、[fonts](engine/src/main/assets/fonts/)、[stb 许可](engine/src/main/cpp/third_party/STB_LICENSE) 和 [Little CMS / LibTIFF 许可](engine/src/main/assets/licenses/)。再分发时请保留版权与数据署名，并按适用许可证提供源码。
 
-本页使用真实 App 界面，画面中的测试照片来自 raw.pixls.us 的 CC0 样片，详见 [媒体来源与视频制作记录](docs/media/intro-production.md)。横竖海报使用 grsai 的 **gpt-image-2.6** 生成装饰背景，再合成真实界面与图标，详见 [海报制作记录](docs/media/cover-generation.md)。
+本页的新媒体使用真实 App 截图、LibTV / Seedream 5.5 角色图、MAGI-2 氛围片段，以及既有 AI 原片经 App 引擎生成的成片；样片、角色、示意和实测边界均见[最新媒体记录](docs/media/v0.1.0/production.md)。早期海报与测试样片来源见[原制作记录](docs/media/intro-production.md)和[海报记录](docs/media/cover-generation.md)。

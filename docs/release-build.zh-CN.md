@@ -1,6 +1,10 @@
 # 发布构建与签名
 
-当前发布版本：`0.1.0`，versionCode `5`，正式包名 `com.spektra.latent`。调试构建仍使用 `com.spektra.latent.dev`。两个包的数据独立，不自动迁移。
+当前发布版本：`0.1.0-preview.5-dev`，versionCode `6`，使用预览包名 `com.spektra.latent.dev` 与原预览签名，支持直接覆盖 preview.4。正式构建的包名仍为 `com.spektra.latent`，两种包的数据独立，不自动迁移。
+
+## 兼容预览版发布
+
+执行 `.\gradlew.bat :app:assembleDebug --console=plain`，将 `app/build/outputs/apk/debug/app-debug.apk` 作为 `Spektramat-v0.1.0-preview.5.apk` 发布。发布前与已公开 preview.4 APK 核对包名和签名证书，确保 versionCode 增加；发布附件包含 `SHA256SUMS.txt` 和 APK 的 `.sha256` 文件。GitHub Release 标记为预览，旧版通过发布列表检查更新，不依赖排除预览版的 `/releases/latest`。
 
 ## 构建
 
@@ -33,4 +37,4 @@ keyPassword=YOUR_PRIVATE_KEY_PASSWORD
 - 支持简体中文、繁体中文、英文，默认跟随系统，其他系统语言回退英文，设置中可手动切换。
 - 包含当前开发分支中的日期后背、项目交互及整卷观片改进。
 
-发布包使用独立正式签名，版本由 `0.1.0-preview.4` 升为 `0.1.0`。已有调试预览版不支持直接覆盖为正式包。
+本次对外发布的是与旧预览版兼容的 debug 签名预览 APK。独立正式签名只用于正式包；已有调试预览版不支持直接覆盖为正式包。

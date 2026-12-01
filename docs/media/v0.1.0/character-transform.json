@@ -1,0 +1,6 @@
+{
+  "file": "xiaofei-realistic-fullbody.png",
+  "originalSha256": "b2d5fa82a41c1115fe7c4a9827063d52767640acd9fea86406f24f272f93a747",
+  "transform": "Remove alpha below16/255 to clear isolated nearly invisible edge artifacts; preserve subject colors and proportions.",
+  "resultSha256": "bbad86cccc29c99c6505b7d2ccb8cac239f82bd6aba5ba0382219622a1b4867f"
+}

@@ -1,0 +1,64 @@
+{
+  "projectId": "32e605c5bcab461689610e66cf5ed3a7",
+  "files": [
+    {
+      "filename": "01-lightbox.mp4",
+      "nodeId": "v-u98z9e3pe92j",
+      "taskId": "20261201124303935947498",
+      "resourceId": "res_5754f166a4e543a3b3341de3447eb8df",
+      "url": "https://libtv-res.liblib.art/sd-gen-save-img/genius_playground/video/f7eddec7a5ef45eea04be68e56acd4eb/f201b665106123ba438682e8260a6dcd9c8026b3a846d2452972b07a6efa8726.mp4",
+      "derivation": {
+        "kind": "original",
+        "watermark": false,
+        "communityWatermark": false
+      },
+      "sha256": "f201b665106123ba438682e8260a6dcd9c8026b3a846d2452972b07a6efa8726",
+      "bytes": 4024896
+    },
+    {
+      "filename": "02-spectrum.mp4",
+      "nodeId": "v-7a3b6psph79f",
+      "taskId": "20261201124303104557498",
+      "resourceId": "res_9395167c6fb640f1b6ba3107e0280c48",
+      "url": "https://libtv-res.liblib.art/sd-gen-save-img/genius_playground/video/f7eddec7a5ef45eea04be68e56acd4eb/a57c64e81cebea8a3eaa5ba40e9675fa2aa14bfbd2d48ad6e5f74033f4405bce.mp4",
+      "derivation": {
+        "kind": "original",
+        "watermark": false,
+        "communityWatermark": false
+      },
+      "sha256": "a57c64e81cebea8a3eaa5ba40e9675fa2aa14bfbd2d48ad6e5f74033f4405bce",
+      "bytes": 3637548
+    },
+    {
+      "filename": "03-capture.mp4",
+      "nodeId": "v-y9hv22xzdfst",
+      "taskId": "20261201124303771987498",
+      "resourceId": "res_d196b65f0f49464a8c54b61151b40257",
+      "url": "https://libtv-res.liblib.art/sd-gen-save-img/genius_playground/video/f7eddec7a5ef45eea04be68e56acd4eb/0b188e34742063df383de1cd2252376da7795f5ed28198d8411b9cb9f86fa144.mp4",
+      "derivation": {
+        "kind": "original",
+        "watermark": false,
+        "communityWatermark": false
+      },
+      "sha256": "0b188e34742063df383de1cd2252376da7795f5ed28198d8411b9cb9f86fa144",
+      "bytes": 3624717
+    }
+  ],
+  "characters": [
+    {
+      "file": "xiaofei-2d-fullbody.png",
+      "nodeId": "i-T23lcprwey",
+      "taskId": "20261201130003881517498",
+      "resourceId": "res_e9f81204524c40dda5c30710eabe6ce8",
+      "url": "https://libtv-res.liblib.art/sd-gen-save-img/genius_playground/image/f7eddec7a5ef45eea04be68e56acd4eb/1054161745_61907324fce84e05a510b2fd17890b98.png"
+    },
+    {
+      "file": "xiaofei-realistic-fullbody.png",
+      "nodeId": "i-iDyz7mXIYc",
+      "taskId": "20261201130703559337498",
+      "resourceId": "res_72eebd7f37114af68d4572d6d0c67fd0",
+      "url": "https://libtv-res.liblib.art/sd-gen-save-img/genius_playground/image/f7eddec7a5ef45eea04be68e56acd4eb/1054172616_c7f01277242b4c73b9cefd03527583c2.png",
+      "postprocess": "character-transform.json"
+    }
+  ]
+}

@@ -1,0 +1,132 @@
+[
+  {
+    "name": "xiaofei",
+    "source": "build/promo-20261201/screens/xiaofei.png",
+    "sourceSha256": "439ef9b554bef4f264fc9cf91079078a4b58aaaf9a5beeb558f5e34fee43b97d",
+    "file": "xiaofei.jpg",
+    "sha256": "274d94d008e815ea704523a3fec1e6d9665c1ace493d5a6ab4d9624f8b724a01",
+    "capture": "real Android emulator screen; debug build from merged source",
+    "transform": "status bar removed; proportional downscale; JPEG"
+  },
+  {
+    "name": "models",
+    "source": "build/promo-20261201/screens/models.png",
+    "sourceSha256": "3c159c80eaa50f3fadebc892b513f83d469f71e93720d32a4f7540ed5bccff7e",
+    "file": "models.jpg",
+    "sha256": "9939d4f9bea27e5d97a03bf1319024e640c79fa2ce2629afcbd651e4de7344ed",
+    "capture": "real Android emulator screen; debug build from merged source",
+    "transform": "status bar removed; proportional downscale; JPEG"
+  },
+  {
+    "name": "settings",
+    "source": "build/promo-20261201/screens/settings.png",
+    "sourceSha256": "dee94a6493340e71cceeefbaa4fdf53d4fa96dcc52f95d99e1ef0ae805d2b588",
+    "file": "settings.jpg",
+    "sha256": "634ffc034a135a062ed318d7a12039d1ec380546a7ae5c91241e777d3d77d0c8",
+    "capture": "real Android emulator screen; debug build from merged source",
+    "transform": "status bar removed; proportional downscale; JPEG"
+  },
+  {
+    "name": "film",
+    "source": "build/promo-20261201/screens/film.png",
+    "sourceSha256": "cfc67ad5b21dbf679ac5ce2a15a586512acedd63f571beb7d42d54b5eafb0853",
+    "file": "film.jpg",
+    "sha256": "b9158eb030109e38cbe0ff2a9d0cb04f9c89d1c1f4eef80e4320d50698e9cdde",
+    "capture": "real Android emulator screen; debug build from merged source",
+    "transform": "status bar removed; proportional downscale; JPEG"
+  },
+  {
+    "name": "creative",
+    "source": "build/promo-20261201/screens/creative.png",
+    "sourceSha256": "62c0e8567fcd0911b09dbc104648333b2481e05de099b49d849ffbd172e5afba",
+    "file": "creative.jpg",
+    "sha256": "06fcb7f8fc65fc5a8f50f27b46b73087132175b54d9e900963700cd72403f027",
+    "capture": "real Android emulator screen; debug build from merged source",
+    "transform": "status bar removed; proportional downscale; JPEG"
+  },
+  {
+    "name": "table",
+    "source": "build/promo-20261201/screens/table.png",
+    "sourceSha256": "cffebdd16bdd5bc793ee7a72a0340f89054ac4d4017240884d2a765b366ebadc",
+    "file": "table.jpg",
+    "sha256": "fd19b7e0ad3162a76f15eeeeb61b48bb645aa2d3bc43482060f8eaa5996ca8b9",
+    "capture": "real Android emulator screen; debug build from merged source",
+    "transform": "status bar removed; proportional downscale; JPEG"
+  },
+  {
+    "name": "queue",
+    "source": "build/promo-20261201/screens/queue.png",
+    "sourceSha256": "28adf8f6ab5ed4699e769dce3a85a0aacbb1fd6022cc388546bcb67b8d9b1312",
+    "file": "queue.jpg",
+    "sha256": "3f513b9e385864f3fbcbab078044dbdb16f0e797480f8cef159cc7cfed1309ff",
+    "capture": "real Android emulator screen; debug build from merged source",
+    "transform": "status bar removed; proportional downscale; JPEG"
+  },
+  {
+    "name": "camera",
+    "source": "build/xiaofei-final-visual/09-camera.png",
+    "sourceSha256": "d0dd089f49a515ab240e03ba79f6dfec12e53909bc9267375b57c1ea77ae3d87",
+    "file": "camera.jpg",
+    "sha256": "ccbaabf9effa021b4532481e41f1038cd00d406dc7729016a815a6d0586c2766",
+    "capture": "real Android emulator screen; debug build from merged source",
+    "transform": "status bar removed; proportional downscale; JPEG"
+  },
+  {
+    "name": "monitor",
+    "source": "build/xiaofei-final-visual/08-monitor.png",
+    "sourceSha256": "b3cfef132902d19050e5de920fed93f2471c8a99e2ac018305b9c23cde04785e",
+    "file": "monitor.jpg",
+    "sha256": "1f8deb773a51570b29e17564d69c0ef011b292a25c6c4749ead70a6ce196317b",
+    "capture": "real Android emulator screen; debug build from merged source",
+    "transform": "status bar removed; proportional downscale; JPEG"
+  },
+  {
+    "name": "01-portra",
+    "source": "build\\blender-promo\\processed\\01-portra.jpg",
+    "file": "01-portra.jpg",
+    "sourceSha256": "8edb59062e62aec260e7eef3eab74972b2c8f2d7fd03e2051020aac3ce48c9d7",
+    "note": "existing app-engine render from earlier production; not MAGI output; recipe archived in build/blender-promo/processed/final-recipe.json"
+  },
+  {
+    "name": "02-gold",
+    "source": "build\\blender-promo\\processed\\02-gold.jpg",
+    "file": "02-gold.jpg",
+    "sourceSha256": "566b2667f91e5a8363448649d14eac28ae57a3b67007802360253a9c35698498",
+    "note": "existing app-engine render from earlier production; not MAGI output; recipe archived in build/blender-promo/processed/final-recipe.json"
+  },
+  {
+    "name": "03-velvia",
+    "source": "build\\blender-promo\\processed\\03-velvia.jpg",
+    "file": "03-velvia.jpg",
+    "sourceSha256": "786671a85fc39f93b61b05fef8096871a22460c961b88a200a8aa9a19a6b4bf4",
+    "note": "existing app-engine render from earlier production; not MAGI output; recipe archived in build/blender-promo/processed/final-recipe.json"
+  },
+  {
+    "name": "04-trix",
+    "source": "build\\blender-promo\\processed\\04-trix.jpg",
+    "file": "04-trix.jpg",
+    "sourceSha256": "b514b175de2914b00b6e31fbe8e88ed5ae098fb59af3cdab3e99c83dae528142",
+    "note": "existing app-engine render from earlier production; not MAGI output; recipe archived in build/blender-promo/processed/final-recipe.json"
+  },
+  {
+    "name": "05-strip",
+    "source": "build\\blender-promo\\processed\\05-strip.jpg",
+    "file": "05-strip.jpg",
+    "sourceSha256": "06616874dc03ace52bdf58c936847cc66f73b3d78039682849d27aa8fd3ebe80",
+    "note": "existing app-engine render from earlier production; not MAGI output; recipe archived in build/blender-promo/processed/final-recipe.json"
+  },
+  {
+    "name": "06-filed",
+    "source": "build\\blender-promo\\processed\\06-filed.jpg",
+    "file": "06-filed.jpg",
+    "sourceSha256": "aabc13bf14728ae46e722a0d433440ac81c112d3c5b7b407df93b4590b1dde3d",
+    "note": "existing app-engine render from earlier production; not MAGI output; recipe archived in build/blender-promo/processed/final-recipe.json"
+  },
+  {
+    "name": "07-date",
+    "source": "build\\blender-promo\\processed\\07-date.jpg",
+    "file": "07-date.jpg",
+    "sourceSha256": "a746cdd85f5c73a6bf2e59cd2c6e8b3683e7e0e41af44c003833d4ea2cfc7dbd",
+    "note": "existing app-engine render from earlier production; not MAGI output; recipe archived in build/blender-promo/processed/final-recipe.json"
+  }
+]

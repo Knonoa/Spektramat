@@ -1,0 +1,263 @@
+{
+  "method": "LibTV generated evolving score + eight Mandarin voice cues; smooth voice ducking; video stream copy",
+  "sampleRate": 48000,
+  "duration": 30,
+  "peakDbFS": -2.0662333965301514,
+  "cues": [
+    {
+      "text": "让暗房，听懂你。",
+      "start": 0.15,
+      "end": 1.8973541666666667,
+      "postSpeed": 1.0142857142857142
+    },
+    {
+      "text": "快速预览胶片色彩，原片完整冲印。",
+      "start": 2.1,
+      "end": 4.835,
+      "postSpeed": 1.0
+    },
+    {
+      "text": "告诉小菲你的想法，一句话，批量处理。",
+      "start": 6.1,
+      "end": 9.635,
+      "postSpeed": 1.0
+    },
+    {
+      "text": "任务持续执行，随时回来查看进度。",
+      "start": 10.1,
+      "end": 13.025,
+      "postSpeed": 1.0
+    },
+    {
+      "text": "自由切换模型，连接外部智能体。",
+      "start": 14.1,
+      "end": 16.645,
+      "postSpeed": 1.0
+    },
+    {
+      "text": "胶片、片边、日期，定格你的风格。",
+      "start": 18.1,
+      "end": 21.675,
+      "postSpeed": 1.0
+    },
+    {
+      "text": "整卷观片，手机拍摄，相机联机。",
+      "start": 22.1,
+      "end": 25.625,
+      "postSpeed": 1.0
+    },
+    {
+      "text": "你的照片，你的暗房。现在，交给小菲。",
+      "start": 26.15,
+      "end": 29.655291666666667,
+      "postSpeed": 1.1557142857142857
+    }
+  ],
+  "sources": [
+    {
+      "nodeId": "a-u74wef7ad9ac",
+      "outputIndex": 0,
+      "mime": "audio/mpeg",
+      "filename": "music-v2.mp3",
+      "sourceIdentity": "sha256-2d232893aa64622f5a10dbc5a7e779ce6bc506cff844ae8e0830b665c805be17",
+      "contentHash": null,
+      "hashEvidence": "media-bytes-not-read",
+      "metadataSource": "canvas.nodeList.data",
+      "deliverySource": "resource-permanent-original",
+      "resourceId": "res_b4c69a340eea4756b6f621adf4dc7826",
+      "sizeBytes": 480697,
+      "taskId": "20261201134403843337498",
+      "url": "https://libtv-res.liblib.art/sd-gen-save-img/genius_playground/audio/f7eddec7a5ef45eea04be68e56acd4eb/2d08088cf70a239819c0c0e7720ac38f8c04856aca36ffbbd1bf85b2962efafb.mp3",
+      "derivation": {
+        "kind": "original",
+        "watermark": false,
+        "communityWatermark": false
+      },
+      "sha256": "2d08088cf70a239819c0c0e7720ac38f8c04856aca36ffbbd1bf85b2962efafb"
+    },
+    {
+      "nodeId": "a-b53whnu577db",
+      "outputIndex": 0,
+      "mime": "audio/mpeg",
+      "filename": "narration-01.mp3",
+      "sourceIdentity": "sha256-a80381794c510e045256f58ebf30e978e468f9f8690ccc1df7ae4f29b178d320",
+      "contentHash": null,
+      "hashEvidence": "media-bytes-not-read",
+      "metadataSource": "canvas.nodeList.data",
+      "deliverySource": "resource-permanent-original",
+      "resourceId": "res_1db51184080d454294477ec55a087bde",
+      "sizeBytes": 36276,
+      "taskId": "20261201134403954687498",
+      "url": "https://libtv-res.liblib.art/sd-gen-save-img/genius_playground/audio/f7eddec7a5ef45eea04be68e56acd4eb/1babe295a081a30921b68b2c9ddf568590b729bc9d7c47554a7d2dda16826e12.mp3",
+      "derivation": {
+        "kind": "original",
+        "watermark": false,
+        "communityWatermark": false
+      },
+      "sha256": "1babe295a081a30921b68b2c9ddf568590b729bc9d7c47554a7d2dda16826e12"
+    },
+    {
+      "nodeId": "a-ckzfq7q8bah2",
+      "outputIndex": 0,
+      "mime": "audio/mpeg",
+      "filename": "narration-02.mp3",
+      "sourceIdentity": "sha256-68a62485465be689e702db2f8df072611eab6329235fd4ebcbcddf33627003fa",
+      "contentHash": null,
+      "hashEvidence": "media-bytes-not-read",
+      "metadataSource": "canvas.nodeList.data",
+      "deliverySource": "resource-permanent-original",
+      "resourceId": "res_85c6fdb4abee40668feecc176c3b2d82",
+      "sizeBytes": 50676,
+      "taskId": "20261201134403731117498",
+      "url": "https://libtv-res.liblib.art/sd-gen-save-img/genius_playground/audio/f7eddec7a5ef45eea04be68e56acd4eb/fcd38a96143554ea730d28c551ad971d5c0e92840ab67ee65fac78f5c7059502.mp3",
+      "derivation": {
+        "kind": "original",
+        "watermark": false,
+        "communityWatermark": false
+      },
+      "sha256": "fcd38a96143554ea730d28c551ad971d5c0e92840ab67ee65fac78f5c7059502"
+    },
+    {
+      "nodeId": "a-uyq8zqc82cja",
+      "outputIndex": 0,
+      "mime": "audio/mpeg",
+      "filename": "narration-03.mp3",
+      "sourceIdentity": "sha256-bea4dac541bf209633a548b8b8b0e5a4ef2edf5161c94b6b4e09627ea644bc27",
+      "contentHash": null,
+      "hashEvidence": "media-bytes-not-read",
+      "metadataSource": "canvas.nodeList.data",
+      "deliverySource": "resource-permanent-original",
+      "resourceId": "res_60dab9fd3ca04635a0ee7be4652deb34",
+      "sizeBytes": 63348,
+      "taskId": "20261201134403694807498",
+      "url": "https://libtv-res.liblib.art/sd-gen-save-img/genius_playground/audio/f7eddec7a5ef45eea04be68e56acd4eb/13dbb3387d695bffeea4b2655705d5a9b509076c22e2eb6a55464e8994fc4ce9.mp3",
+      "derivation": {
+        "kind": "original",
+        "watermark": false,
+        "communityWatermark": false
+      },
+      "sha256": "13dbb3387d695bffeea4b2655705d5a9b509076c22e2eb6a55464e8994fc4ce9"
+    },
+    {
+      "nodeId": "a-nf87wxk9qyre",
+      "outputIndex": 0,
+      "mime": "audio/mpeg",
+      "filename": "narration-04.mp3",
+      "sourceIdentity": "sha256-14f4974734a27315c721198821f62ac2cf2024dbd23c153572ea551e0d1e8e4a",
+      "contentHash": null,
+      "hashEvidence": "media-bytes-not-read",
+      "metadataSource": "canvas.nodeList.data",
+      "deliverySource": "resource-permanent-original",
+      "resourceId": "res_083b10f2e28b4594aa9cb25d0d11a71b",
+      "sizeBytes": 52980,
+      "taskId": "20261201134403522297498",
+      "url": "https://libtv-res.liblib.art/sd-gen-save-img/genius_playground/audio/f7eddec7a5ef45eea04be68e56acd4eb/813a74880998dd0a51f176662f573a75ba07026ee33986b83a5ca8e607033f8d.mp3",
+      "derivation": {
+        "kind": "original",
+        "watermark": false,
+        "communityWatermark": false
+      },
+      "sha256": "813a74880998dd0a51f176662f573a75ba07026ee33986b83a5ca8e607033f8d"
+    },
+    {
+      "nodeId": "a-p4rwm2pvqdse",
+      "outputIndex": 0,
+      "mime": "audio/mpeg",
+      "filename": "narration-05.mp3",
+      "sourceIdentity": "sha256-a9f607b09faf792c063fe3acdb1c57baf846002032c7b7818c3539248a2b115d",
+      "contentHash": null,
+      "hashEvidence": "media-bytes-not-read",
+      "metadataSource": "canvas.nodeList.data",
+      "deliverySource": "resource-permanent-original",
+      "resourceId": "res_9e37c3203fde40c996a231210b39770b",
+      "sizeBytes": 47220,
+      "taskId": "20261201134503259647498",
+      "url": "https://libtv-res.liblib.art/sd-gen-save-img/genius_playground/audio/f7eddec7a5ef45eea04be68e56acd4eb/b0fef988cd80ab7b96aecb7ab3e3040353d4dc329936ff22b9cd42d594d605fb.mp3",
+      "derivation": {
+        "kind": "original",
+        "watermark": false,
+        "communityWatermark": false
+      },
+      "sha256": "b0fef988cd80ab7b96aecb7ab3e3040353d4dc329936ff22b9cd42d594d605fb"
+    },
+    {
+      "nodeId": "a-5t8h2xcy2qp3",
+      "outputIndex": 0,
+      "mime": "audio/mpeg",
+      "filename": "narration-06.mp3",
+      "sourceIdentity": "sha256-94ed44564d65f4be5b0a8396fa84b4cda8ef188c8e44cea65c34393104d55330",
+      "contentHash": null,
+      "hashEvidence": "media-bytes-not-read",
+      "metadataSource": "canvas.nodeList.data",
+      "deliverySource": "resource-permanent-original",
+      "resourceId": "res_03b948dfc2274596abcf121f9be023ec",
+      "sizeBytes": 64500,
+      "taskId": "20261201134503973407498",
+      "url": "https://libtv-res.liblib.art/sd-gen-save-img/genius_playground/audio/f7eddec7a5ef45eea04be68e56acd4eb/3bdb67d040cfa6b48b71edbb65a37a139ba3c6447c6c228b47dd55fdddba636a.mp3",
+      "derivation": {
+        "kind": "original",
+        "watermark": false,
+        "communityWatermark": false
+      },
+      "sha256": "3bdb67d040cfa6b48b71edbb65a37a139ba3c6447c6c228b47dd55fdddba636a"
+    },
+    {
+      "nodeId": "a-c4yqczndga8s",
+      "outputIndex": 0,
+      "mime": "audio/mpeg",
+      "filename": "narration-07.mp3",
+      "sourceIdentity": "sha256-4cff4c2befdcaa9421334408f38d45e4ead95fa64b427007f685e24e3c23a11e",
+      "contentHash": null,
+      "hashEvidence": "media-bytes-not-read",
+      "metadataSource": "canvas.nodeList.data",
+      "deliverySource": "resource-permanent-original",
+      "resourceId": "res_2b5010a15a024a058d278cea472f1f33",
+      "sizeBytes": 63348,
+      "taskId": "20261201134503616807498",
+      "url": "https://libtv-res.liblib.art/sd-gen-save-img/genius_playground/audio/f7eddec7a5ef45eea04be68e56acd4eb/c4399d9d1bb2b5e3b04c8ae24f7055b1c8ffbfc70a137f512300f01c03d824c3.mp3",
+      "derivation": {
+        "kind": "original",
+        "watermark": false,
+        "communityWatermark": false
+      },
+      "sha256": "c4399d9d1bb2b5e3b04c8ae24f7055b1c8ffbfc70a137f512300f01c03d824c3"
+    },
+    {
+      "nodeId": "a-yhxsxat4zt6g",
+      "outputIndex": 0,
+      "mime": "audio/mpeg",
+      "filename": "narration-08.mp3",
+      "sourceIdentity": "sha256-3252708d45c5308b2e6e0d22400c3ead1c572743c8dfa80bfb9bba27f325d04e",
+      "contentHash": null,
+      "hashEvidence": "media-bytes-not-read",
+      "metadataSource": "canvas.nodeList.data",
+      "deliverySource": "resource-permanent-original",
+      "resourceId": "res_39f4e3f47c764360a2bd5dd6a7e2f121",
+      "sizeBytes": 72564,
+      "taskId": "20261201134503800827498",
+      "url": "https://libtv-res.liblib.art/sd-gen-save-img/genius_playground/audio/f7eddec7a5ef45eea04be68e56acd4eb/275e5e0fd07f6115efd8cea5df90fdbabb780b84794f90bb77e04e8a9de8d86f.mp3",
+      "derivation": {
+        "kind": "original",
+        "watermark": false,
+        "communityWatermark": false
+      },
+      "sha256": "275e5e0fd07f6115efd8cea5df90fdbabb780b84794f90bb77e04e8a9de8d86f"
+    }
+  ],
+  "videos": [
+    {
+      "file": "spektramat-v010-landscape.mp4",
+      "sha256": "d11097e4a15715244e3011def5c9f9978ef12c446f24db19ad21e127706089f5",
+      "videoStreamUnchanged": true,
+      "decode": "passed",
+      "loudness": "Summary:\n\n  Integrated loudness:\n    I:         -15.4 LUFS\n    Threshold: -25.6 LUFS\n\n  Loudness range:\n    LRA:         2.1 LU\n    Threshold: -35.6 LUFS\n    LRA low:   -16.7 LUFS\n    LRA high:  -14.6 LUFS\n\n  True peak:\n    Peak:       -2.1 dBFS\n[out#0/null @ 0000027e9fca00c0] video:309KiB audio:5628KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: unknown\nframe=  720 fps=0.0 q=-0.0 Lsize=N/A time=00:00:30.00 bitrate=N/A speed=95.7x"
+    },
+    {
+      "file": "spektramat-v010-portrait.mp4",
+      "sha256": "a88213c8dee3a273a89029ee12f8b448badf895380538363295bc710d61fdd6a",
+      "videoStreamUnchanged": true,
+      "decode": "passed",
+      "loudness": "Summary:\n\n  Integrated loudness:\n    I:         -15.4 LUFS\n    Threshold: -25.6 LUFS\n\n  Loudness range:\n    LRA:         2.1 LU\n    Threshold: -35.6 LUFS\n    LRA low:   -16.7 LUFS\n    LRA high:  -14.6 LUFS\n\n  True peak:\n    Peak:       -2.1 dBFS\n[out#0/null @ 00000264d60fdbc0] video:309KiB audio:5628KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: unknown\nframe=  720 fps=0.0 q=-0.0 Lsize=N/A time=00:00:30.00 bitrate=N/A speed=83.2x"
+    }
+  ]
+}

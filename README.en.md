@@ -1,28 +1,59 @@
 # Spektramat
 
-**A spectral film darkroom for Android.**
+**Your photographs. Your darkroom. Now with Xiaofei.**
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84.svg)
-[![Release](https://img.shields.io/badge/Release-0.1.0-green.svg)](https://github.com/Knonoa/Spektramat/releases/tag/v0.1.0)
+[![Releases](https://img.shields.io/badge/Android-Downloads-green.svg)](https://github.com/Knonoa/Spektramat/releases)
 
-[中文](README.md) · English · **[Download for Android](https://github.com/Knonoa/Spektramat/releases/tag/v0.1.0)** · [Watch the introduction](https://github.com/Knonoa/Spektramat/releases/download/v0.1.0-preview.1/spektramat-intro.mp4)
+[中文](README.md) · English · **[Download for Android](https://github.com/Knonoa/Spektramat/releases)** · [Watch the introduction](docs/media/v0.1.0/spektramat-v010-landscape.mp4)
 
-[![Spektramat: a spectral film darkroom for Android](docs/media/spektramat-cover.jpg)](https://github.com/Knonoa/Spektramat/releases/download/v0.1.0-preview.1/spektramat-intro.mp4)
+[![Spektramat: a spectral film darkroom for Android](docs/media/v0.1.0/cover-landscape.jpg)](docs/media/v0.1.0/spektramat-v010-landscape.mp4)
 
 Start with an original. Adjust exposure and color, choose a film, then work with paper and filtration under the enlarger. Spektramat brings that process to your phone: **25 films, 27 LUT looks, 9 papers, reusable recipes and a complete photo engine.** Photo processing runs locally on your device.
 
 It builds on the spectral film model from [spektrafilm](https://github.com/andreavolpato/spektrafilm), with the native reference implementation and film/paper assets from [SpektraLab](https://github.com/JamesQiu2005/SpektraLab). Simplified Chinese, Traditional Chinese and English are supported. The app follows the system language by default, falls back to English for other languages, and offers a manual language setting.
 
+## Meet Xiaofei. Let your darkroom listen.
+
+![Xiaofei: conversations, model selection and the print queue](docs/media/v0.1.0/features-xiaofei.jpg)
+
+**Connect the workflow from finding a photograph to printing a batch.** Xiaofei is the app's floating pixel maid and a tool-using agent connected to the darkroom through MCP. Open the full conversation page from the sidebar or tap her floating character for a compact chat. Markdown, conversation history, model selection and reasoning effort are built in.
+
+> “Apply Portra 400 to the selected photographs in this project, add the date back, then print the batch.”
+>
+> Example request. Execution depends on available tools, provider capabilities and required confirmations.
+
+| What you want to do | How Xiaofei can help |
+| --- | --- |
+| Find your work | Query projects, photographs and edit records; open a specific photograph |
+| Build a look | Read adjustments, choose film and paper, change exposure, borders and date settings, save or apply a recipe |
+| Deliver a batch | Apply a recipe to specified photos, submit prints and check queue progress |
+| Keep creating | Use light-table, capture, tethering and settings tools; system permissions, hardware connections and sensitive actions still need the appropriate confirmation |
+
+**Close the chat. The task can continue.** Ubuntu 24.04 user space, PRoot, Node.js and DeepSeek Harness run on the phone, with persistent conversations and task state. Switch pages or dismiss the chat and return to its progress. `…` means working, `?` requests an answer and `!` indicates an unread completion. Android force-stop and manufacturer power management can interrupt execution; background operation is not unlimited.
+
+**Your choice of provider.** Configure OpenAI, Claude, OpenCode Go, Alibaba Cloud Bailian, Zhipu, Volcengine Ark or a custom provider using a Base URL, API key, default model and reasoning effort. First launch unpacks the local runtime and needs at least 1 GiB of free space. Disable Xiaofei independently in Settings, or choose Agent as the startup page.
+
+**Photo processing stays on the device; model requests may use the network.** The app has no developer-operated backend. Conversations and tool results may be sent to your configured model provider; image transmission depends on the feature and authorization. Clearing local chats does not delete data already received by that provider. The current built-in assistant should not be assumed to have full-original image vision; consult the tool documentation for its limits.
+
+### Open the darkroom to external agents
+
+Enable MCP independently **without running Xiaofei**; enabling Xiaofei enables MCP automatically. External agents connect to an authenticated local endpoint for photographs, projects, recipes, printing and light-table tools. USB debugging can forward it with `adb forward`. Developers can load declarative extensions or standalone Android plugins that expose both controls and MCP tools.
+
+Bundled style-matching, edit-loop and exposure-advice skills have been adapted to the app's tools with upstream MIT notices retained. They do not add unsupported dust removal, AI masks or Lightroom functionality.
+
+[Assistant setup, MCP connection and plugin development](docs/agent-mcp.zh-CN.md) · [Local runtime and background limits](docs/filin-ubuntu.zh-CN.md) (Chinese)
+
 ## Adjust the original, then choose your film
 
 ![Darkroom: source adjustments, film selection and enlarger printing](docs/media/features-darkroom.jpg)
 
-Five stages take the original toward your finished photograph:
+Four main sections take the original toward your finished photograph:
 
-| Adjustments | Film | Texture | Enlarger | Film Edge |
-| --- | --- | --- | --- | --- |
-| Exposure, white balance, curves, HSL, color grading and vignette | 25 films, 27 LUT looks, film format and recipes | Grain, halation, inter-layer effects and paper glare where applicable | 9 papers or direct film scanning, print exposure and yellow/magenta filtration | Perforations, edge lettering, frame numbers, fog, light leaks, film gate and date back |
+| Adjustments | Film | Creative | Film Edge |
+| --- | --- | --- | --- |
+| Source exposure, white balance, curves with their histogram, HSL and color grading | Film and LUT stocks; expand Texture and Enlarger here for grain, halation, paper and printing | Soft focus, flare, glow and up to five transformed multiple-exposure layers | Borders, perforations, gates, frame numbers, light leaks and date-back intensity |
 
 LUT looks are stocks in the form of a colour lookup table, listed after the films and marked `lut` in the corner of their card. They are baked from this project's own rendering data, with an intensity blend and a grain layer of their own, and cover stocks the spectral engine has no data for (Superia, Royal Gold, FP-100C, Astia, FP4, Delta 3200 and others) plus a few general looks. See the [LUT look notes](docs/LUT外观实现-2026-11-30.zh-CN.md) (Chinese).
 
@@ -41,7 +72,7 @@ Adjust in portrait, or turn the phone to place the photograph beside its control
 - **Project library:** two-column cards with stacked thumbnails, date-based imports, selection, recipes and batch printing.
 - **Phone camera:** GPU film preview, JPEG/RAW capture, automatic background printing and composition guides; lens and manual controls follow device capabilities, as do 1080p / 720p / 480p video options.
 - **Sony USB monitor:** USB live view, shooting parameters, remote shutter and original-file transfer bring the camera into a mobile workflow.
-- **Light table:** drag, scale, rotate, snap and arrange photographs, adjust the backlight, inspect with a loupe and export the arrangement.
+- **Light table:** arrange photographs individually or as a whole roll, preserve selection order, temporarily unify format and borders, switch positive/negative views and freely set photographs per row. Perforated 135 and unperforated 120 are distinct; existing edits are preserved.
 - **Online updates:** “检查更新” (Check for Updates), directly below Settings in the sidebar, reads GitHub Releases, shows release notes and download progress, and opens Android's installer. New versions trigger an in-app reminder, including subsequent preview releases. Downloads are checked for SHA-256, package identity and signing certificate.
 
 ## From spectrum to photograph
@@ -68,9 +99,9 @@ See the [workbench preview implementation record](docs/工作台快速预览实�
 
 Requires **Android 8.0+ and OpenGL ES 3.0**. Current builds include `arm64-v8a` and `x86_64`, without 32-bit ARM.
 
-1. Download and install **`Spektramat-v0.1.0.apk`** from the [Release Assets](https://github.com/Knonoa/Spektramat/releases/tag/v0.1.0).
+1. Download and install **`Spektramat-v0.1.0-preview.5.apk`** from the [Release Assets](https://github.com/Knonoa/Spektramat/releases). Existing preview users can use Check for Updates in the sidebar and install in place without uninstalling.
 2. Open “冲印室” (Darkroom) and import from the gallery, files or another app. JPEG, 8/16-bit PNG, WebP, supported TIFF and RAW, and standard 8-bit SDR HEIC/HEIF (Android 9+) and AVIF (Android 12+, device decoder required) are accepted. HDR JPEGs with Adobe XMP or ISO 21496-1 gain maps can be imported. The workbench uses a small floating-point proxy, and printing rebuilds HDR from the full-size original. Standard JPEG exports remain SDR; choose DNG for floating-point output. High-bit-depth or HDR HEIF/AVIF remains unsupported and is not silently reduced in precision.
-3. Work through **调节 → 胶片 → 质感 → 放大机 → 片边** (Adjustments → Film → Texture → Enlarger → Film Edge), then tap “冲印” (Print) to select a size and JPEG (default), PNG or DNG format.
+3. Work through **调节 → 胶片 → 创意（可选）→ 片边** (Adjustments → Film → Creative (optional) → Film Edge), then tap “冲印” (Print) to select a size and JPEG (default), PNG or DNG format.
 
 Tap “实况” (Motion) on the workbench to play the embedded video of compatible Android Motion Photos. Import keeps the original file intact, and printing uses the still cover. For iPhone Live Photos, the received HEIC/JPEG still can be printed; pairing a separate MOV and exporting motion are not supported yet.
 
@@ -79,7 +110,7 @@ On Android 10 and newer, MediaStore saves prints under `Pictures/Spektramat`. JP
 <details>
 <summary>Release identity and compatibility</summary>
 
-The release APK uses a **dedicated release signing key**: application ID `com.spektra.latent`, version `0.1.0`, version code `5`. It can coexist with earlier debug previews (`com.spektra.latent.dev`). Their data is separate; photos, recipes and chats are not automatically migrated. Future in-place updates must retain the same package ID and signing key.
+The current **preview.5** retains the previous preview package and signing key: application ID `com.spektra.latent.dev`, version `0.1.0-preview.5-dev`, version code `6`. It updates in place, keeping photos, recipes, settings and conversations. The stable package `com.spektra.latent` is a separate installation with independent data; this release asset is intended for existing preview users.
 
 Photo precision, exposure, proxies, GPU rendering and the background queue were tested on Android emulators. A OnePlus 7 Pro saved the JPEG original first and completed a print with its screen off after unrestricted background battery use was enabled. Hardware RAW capture, video encoding and Sony USB tethering still need more physical-device testing. Full processing takes time and memory. Some advanced upstream parameters, custom color spaces and illuminants have no UI controls yet. Processing stays in float32. DNG stores linear floating-point samples without an F16 display buffer; JPEG and PNG convert to their file ranges and bit depths only during final encoding. Formats without a precision-preserving decoder produce an explicit error.
 
@@ -93,22 +124,20 @@ JPEG uses 8-bit sRGB; PNG uses lossless 16-bit encoding with an ICC profile matc
 
 ## How originals and projects are kept
 
-Imports **copy** originals into the app's private library. Edits are stored separately and never overwrite source photographs. Default imports reuse a project named `yyyy-MM-dd` for the local date; importing into a selected project keeps that destination. The **×** at the bottom right of the photo asks for confirmation and removes only its workbench entry. The camera first saves the untouched original in the system album `DCIM/Spektramat Originals` and in the private library. It then queues the JPEG print in the background and saves it separately to `Pictures/Spektramat`. Export adjusts CPU usage to the device, temperature and power state without changing output quality. In Settings, choose Workbench or Camera as the launch page.
+Imports **copy** originals into the app's private library. Edits are stored separately and never overwrite source photographs. Default imports reuse a project named `yyyy-MM-dd` for the local date; importing into a selected project keeps that destination. The **×** at the bottom right of the photo asks for confirmation and removes only its workbench entry. The camera first saves the untouched original in the system album `DCIM/Spektramat Originals` and in the private library. It then queues the JPEG print in the background and saves it separately to `Pictures/Spektramat`. Export adjusts CPU usage to the device, temperature and power state without changing output quality. In Settings, choose Workbench, Camera or Agent as the launch page; Agent requires Xiaofei to be enabled.
 
 Long-press a project to choose “从 App 中删除” (Remove from app: persistently hide it and keep internal originals; no restore UI yet), or “从硬盘中删除” (Delete from disk: a second confirmation removes that project's internal originals, thumbnails and edits, retaining failed items for retry). Both preserve import sources, exported prints and other projects' photographs in the same date directory. **Uninstalling clears the private library and settings.** See [project and date-directory behavior](docs/项目删除与日期目录-2026-11-13.zh-CN.md) for paths and legacy-project compatibility (Chinese).
 
-## Watch the introduction
+## Watch the latest introduction
 
-| Format | Poster | Introduction video |
+| Format | Poster | 30-second film |
 | --- | --- | --- |
-| Landscape | [View JPG](docs/media/spektramat-cover.jpg) | [Watch / download](https://github.com/Knonoa/Spektramat/releases/download/v0.1.0-preview.1/spektramat-intro.mp4) · [Repository file](docs/media/spektramat-intro.mp4) |
-| Portrait | [View JPG](docs/media/spektramat-cover-portrait.jpg) | [Watch / download](https://github.com/Knonoa/Spektramat/releases/download/v0.1.0-preview.1/spektramat-intro-portrait.mp4) · [Repository file](docs/media/spektramat-intro-portrait.mp4) |
+| Landscape 16:9 | [View](docs/media/v0.1.0/cover-landscape.jpg) | [Play / download MP4](docs/media/v0.1.0/spektramat-v010-landscape.mp4) |
+| Portrait 9:16 | [View](docs/media/v0.1.0/cover-portrait.jpg) | [Play / download MP4](docs/media/v0.1.0/spektramat-v010-portrait.mp4) |
 
-## Work with Filin, the darkroom assistant
+![Xiaofei: 2D and realistic full-body promotional designs](docs/media/v0.1.0/xiaofei-design.jpg)
 
-Tap the maid avatar in the app to open Filin. Configure OpenAI, Claude, OpenCode Go, Alibaba Cloud Bailian, Zhipu, Volcengine Ark, or a custom provider, then ask it to find photos, change edits, apply recipes, queue prints, or arrange a roll on the light table. External agents use the same tools through MCP. Developers can install declarative extensions or ship separate Android plugins with their own tool logic and generated forms.
-
-[Assistant setup, MCP connection, and plugin development (Chinese)](docs/agent-mcp.zh-CN.md)
+Promotional compositing assets include a [transparent 2D illustration](docs/media/v0.1.0/xiaofei-2d-fullbody.png) and a [realistic cosplay-style portrait](docs/media/v0.1.0/xiaofei-realistic-fullbody.png). The app keeps its pixel mascot. The realistic image is not a rigged 3D model. The film combines MAGI-2 atmosphere, authentic UI and code animation; example commands and roll diagrams are labeled. See [prompts, provenance and production notes](docs/media/v0.1.0/production.md). The [earlier introduction](docs/media/spektramat-intro.mp4) remains archived.
 
 ## Build from source
 
@@ -134,8 +163,10 @@ Code is released under **[GNU GPL v3](LICENSE)**. Third-party data and component
 | **[Little CMS 2.17](https://github.com/mm2/Little-CMS), [LibTIFF 4.7.0](https://libtiff.gitlab.io/libtiff/)** | Native ICC floating-point colour conversion and TIFF 8/16-bit integer or 32-bit float samples. Floating-point DNG export bypasses F16 and 8-bit display buffers; JPEG/PNG convert only during final encoding. |
 | **[libultrahdr](https://github.com/google/libultrahdr), [libjpeg-turbo](https://github.com/libjpeg-turbo/libjpeg-turbo)** | Read JPEG gain-map metadata and decode both the base and gain-map JPEGs. See [dependency versions, provenance and licenses](engine/src/main/cpp/third_party/hdr/VENDORED.md). |
 | **Markwon 4.6.2 / commonmark-java** | Markdown, tables and strikethrough rendering for Xiaofei; Apache-2.0 / BSD-2-Clause. Notices: `licenses/Markdown`. |
+| **dsh-Go / DeepSeek Harness** | Android PRoot runtime build reference from dsh-Go (upstream AGPL-3.0); the local DeepSeek Harness agent engine is MIT. Ubuntu, PRoot and Node.js retain their component licenses and runtime notices; see [runtime provenance](docs/filin-ubuntu.zh-CN.md). |
+| **lightroom-style / lightroom-mcp** | Three adapted editing skills using Spektramat tools, with [MIT notices and pinned source attribution](core/src/main/assets/skills/) retained. |
 | **TeX Gyre Heros, DejaVu Sans Mono** | Film-edge fonts under the GUST Font License and DejaVu font license respectively. |
 
 Full notices are in [licenses](engine/src/main/assets/licenses/), [fonts](engine/src/main/assets/fonts/), the [stb license](engine/src/main/cpp/third_party/STB_LICENSE), and the [Little CMS / LibTIFF licenses](engine/src/main/assets/licenses/). Redistribution must preserve copyright and data attribution, and provide source as required by applicable licenses.
 
-This page shows real app screens with CC0 test photographs from raw.pixls.us; see the [media sources and video production record](docs/media/intro-production.md). Both posters use decorative backgrounds generated through grsai with **gpt-image-2.6**, composited with the real interface and icon; see the [poster production record](docs/media/cover-generation.md).
+New media combines authentic app captures, LibTV / Seedream 5.5 character images, MAGI-2 atmosphere and archival app-engine renders of an AI-generated source photograph. Sources and demonstration limits are documented in the [latest media record](docs/media/v0.1.0/production.md). Earlier posters and test photographs are documented in the [original production record](docs/media/intro-production.md) and [poster record](docs/media/cover-generation.md).

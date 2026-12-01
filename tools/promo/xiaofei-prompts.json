@@ -1,0 +1,32 @@
+{
+  "identity": "栗色齐颌短发、琥珀发夹、米白蕾丝发箍、紫色女仆裙、米白围裙、深色袜、棕色玛丽珍鞋、135胶片；成年角色，全身，透明背景。",
+  "twoD": "Create ONE polished full-body 2D character illustration of Xiaofei, the friendly adult female darkroom assistant of the Spektramat Android photography app. Identity reference={{Node i-KLtiik0OQK}}. Translate the supplied tiny pixel mascot into a beautiful clean anime/cel-animation model with exactly the same recognizable identity, not a different generic maid. Adult young woman, about five heads tall in a stylized animation proportion, gently rounded face, warm deep brown eyes, short chestnut/auburn bob ending at the jaw, softly side-swept bangs, tiny amber hair clip on her left, cream scalloped lace maid headband, muted plum-purple short puff-sleeve knee-length dress, modest high cream collar with small amber ribbon, cream bib apron with scalloped hem and side ties, dark plum opaque stockings, simple brown Mary Jane shoes. Compact 35mm amber film strip with physically plausible sprocket holes is held gently in left hand at waist. Right hand raised beside shoulder in a relaxed open welcoming gesture. Both arms clear of torso, both shoes fully visible, headband fully visible, anatomically plausible hands, tasteful fully covered uniform. Body is oriented three-quarter 15 degrees toward camera left, face meets viewer, kind capable attentive expression. Strong legible silhouette with enough space between limbs for later motion graphics, fine consistent plum linework, two-tone hand-painted cel shading, warm cream highlights, understated premium Japanese animation character art; no pixel blocks in final art, no photoreal skin. Centered solitary character occupies 80 percent of a vertical 2:3 image with generous 8 percent margins around head and shoes. True transparent alpha background, not a checkered pattern, not a room, no ground shadow except a faint contact shadow under shoes. No text, labels, letters, brand marks, logos, watermarks, panels, turnarounds, duplicate characters, extra hands, weapons, sexualized styling, childlike toddler proportions or exaggerated anatomy. This is a practical full-body video compositing asset, clean cutout edges and no clipped body parts.",
+  "threeD": "Create ONE polished full-body 3D animated-feature character render of Xiaofei, Spektramat's adult female darkroom assistant, directly translating the identity and costume of {{Node i-T23lcprwey}}; pixel identity reference {{Node i-KLtiik0OQK}}. Keep exactly the same chestnut/auburn jaw-length bob, soft brown eyes, side swept fringe, tiny amber hairclip, cream scalloped maid headband, muted plum-purple knee-length puff-sleeve dress, cream Peter Pan collar with amber narrow ribbon, cream bib apron with scalloped lace hem and waist ties, opaque dark plum stockings and brown Mary Jane shoes. Adult friendly capable assistant, graceful approximately 5.5-head stylization, rounded high-quality animated-film proportions, no photoreal person and no child. Complete single body from headband through BOTH shoes, centered in 2:3 composition with 8 percent safe margin, no cut off extremities. A plausible translucent amber 135 film strip with continuous sprocket holes held carefully in her left hand, other hand makes an open gentle welcoming gesture. Three-quarter body angle 15 degrees toward viewer; friendly subtle confident smile, eyes toward camera. Rich tactile 3D: individual stylized sculpted bob locks with satin highlights, fine woven plum dress fabric, softly folded matte cotton apron, softly scuffed brown shoes, believable fingers. Premium warm neutral studio key at upper left, soft fill, warm fine rim, soft ambient occlusion only on character, controlled highlight detail. Transparent alpha background, isolated, no floor, no room, no backdrop, no checkerboard pattern baked in, no cast shadow beyond silhouette. A SINGLE finished render, not a turnaround sheet, no panels, no duplicate characters. No lettering, text, watermark, logo, UI, giant eyes, shiny plastic, sexualized outfit, weapons or extra props. Keep the headband, feet, film and gestures fully visible. This is a reusable transparent 3D-look promotional character asset for compositing into a product video.",
+  "model": "doubao-seedream-5-5",
+  "params": {
+    "ratio": "2:3",
+    "background": "transparent",
+    "count": 1
+  },
+  "projectId": "32e605c5bcab461689610e66cf5ed3a7",
+  "assets": [
+    {
+      "file": "xiaofei-2d-fullbody.png",
+      "node": "i-T23lcprwey",
+      "task": "20261201130003881517498",
+      "reference": [
+        "i-KLtiik0OQK"
+      ]
+    },
+    {
+      "file": "build/promo-20261201/xiaofei-3d-stylized-rejected.png",
+      "node": "i-6DGh3dlHUG",
+      "task": "20261201130303893727498",
+      "reference": [
+        "i-T23lcprwey",
+        "i-KLtiik0OQK"
+      ],
+      "status": "rejected by user; superseded by xiaofei-realistic-prompt.json"
+    }
+  ]
+}

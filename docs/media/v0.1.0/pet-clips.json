@@ -1,0 +1,30 @@
+{
+  "idle_breathe": [
+    "pet-idle_breathe-0.png",
+    "pet-idle_breathe-1.png",
+    "pet-idle_breathe-2.png",
+    "pet-idle_breathe-3.png",
+    "pet-idle_breathe-4.png",
+    "pet-idle_breathe-5.png",
+    "pet-idle_breathe-6.png",
+    "pet-idle_breathe-7.png"
+  ],
+  "work_scan": [
+    "pet-work_scan-0.png",
+    "pet-work_scan-1.png",
+    "pet-work_scan-2.png",
+    "pet-work_scan-3.png"
+  ],
+  "think_ask": [
+    "pet-think_ask-0.png",
+    "pet-think_ask-1.png",
+    "pet-think_ask-2.png"
+  ],
+  "done_cheer": [
+    "pet-done_cheer-0.png",
+    "pet-done_cheer-1.png",
+    "pet-done_cheer-2.png",
+    "pet-done_cheer-3.png",
+    "pet-done_cheer-4.png"
+  ]
+}

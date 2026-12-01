@@ -1,0 +1,33 @@
+{
+  "provider": "grsai",
+  "model": "nano-banana-2",
+  "actualSize": [
+    1152,
+    2048
+  ],
+  "prompt": "../../../tools/promo/grsai-poster-portrait-prompt.txt",
+  "method": "Generated portrait stage + authentic app screenshot + 2D Xiaofei + code typography",
+  "sourceStageSha256": "9fa019e9e39ed5e8ad2ba0b9774a04c6461360cac56ba7c80a9274457fe59f75",
+  "inputs": [
+    "film.jpg",
+    "xiaofei-2d-fullbody.png",
+    "core/src/main/res/mipmap-xxxhdpi/ic_launcher.png"
+  ],
+  "outputs": [
+    {
+      "file": "spektramat-grsai-poster-portrait.png",
+      "bytes": 1510935,
+      "sha256": "6777d5d55ec3ffc03cec4b6fa5d567289c79968b268fade970b58c50ef833140"
+    },
+    {
+      "file": "spektramat-grsai-poster-portrait.jpg",
+      "bytes": 739128,
+      "sha256": "5efff3ff8cdc6c06c8d274bb6d346e1da03a6d2575037472b2102d9f1d3b9275"
+    },
+    {
+      "file": "grsai-poster-portrait-stage.jpg",
+      "bytes": 241481,
+      "sha256": "00b6d20d9999b1299688311182ec57b219245829a0dcbc0874eecddefb251fcc"
+    }
+  ]
+}
