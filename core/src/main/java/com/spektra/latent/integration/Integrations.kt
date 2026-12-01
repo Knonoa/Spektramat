@@ -56,6 +56,8 @@ internal class Integrations(internal val app: LatentApp, val ready: Startup.Read
     var notify: ((String, String?) -> Unit)? = null
     var workbench: ((Long) -> Unit)? = null
     var removeBench: ((Long) -> Unit)? = null
+    var benchPhotos: (() -> List<Long>)? = null
+    var currentPhoto: (() -> Long?)? = null
     var viewRoll: ((FilmStrip, Boolean) -> Unit)? = null
     var activeRoll: (() -> FilmStrip?)? = null
     var rollNegative: (() -> Boolean)? = null
@@ -120,15 +122,19 @@ internal class Integrations(internal val app: LatentApp, val ready: Startup.Read
     }
     val server = McpServer("Spektramat", version, this, gate)
 
-    /** What the engine inside is offered: every tool but the one that hands out a picture. Its models are asked for text. */
-    private val textOnly = object : McpSource {
+    /** Vision tools use the same authenticated bridge as every other app operation. */
+    private val agentSource = object : McpSource {
         override val instructions get() = this@Integrations.instructions
-        override fun tools() = this@Integrations.tools().filterNot { it.name == PREVIEW_TOOL }
+        override fun tools(): List<ServedTool> {
+            val vision = providerStore.load().imageInput
+            return this@Integrations.tools().filterNot { !vision && it.name in VISUAL_TOOLS }
+        }
         override fun resources() = this@Integrations.resources()
         override fun prompts() = this@Integrations.prompts()
         override fun callerFor(peer: String?) = this@Integrations.callerFor(peer)
     }
-    val inside = McpServer("Spektramat", version, textOnly, gate)
+    val inside = McpServer("Spektramat", version, agentSource, gate)
+    val visuals by lazy { AgentVisuals(this) }
 
     override fun tools() = plugins.value.flatMap { it.tools }
     override fun prompts() = plugins.value.flatMap { it.prompts }
@@ -307,8 +313,8 @@ private fun validate(schema: JSONObject, value: Any?, path: String) {
     }
 }
 
-/** The one tool that answers with a picture: for the clients outside, after the person at the phone allows it. */
 internal const val PREVIEW_TOOL = "library__preview"
+internal val VISUAL_TOOLS = setOf(PREVIEW_TOOL, "library__queue_preview")
 
 // Tools that touch activity callbacks, an open viewfinder, or a system panel.
 private val printStartingTools = setOf("prints__export", "prints__retry")

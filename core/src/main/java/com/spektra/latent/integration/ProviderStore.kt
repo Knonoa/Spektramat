@@ -30,7 +30,8 @@ internal class ProviderStore(context: Context) {
             cipher.updateAAD(base.toByteArray(Charsets.UTF_8))
             cipher.doFinal(ciphertext).toString(Charsets.UTF_8)
         }.getOrDefault("")
-        return ProviderConfig(provider, api, base, model, encrypted, prefs.getString("reasoning", "auto") ?: "auto")
+        return ProviderConfig(provider, api, base, model, encrypted, prefs.getString("reasoning", "auto") ?: "auto",
+            prefs.getBoolean("imageInput", true))
     }
 
     fun save(value: ProviderConfig) {
@@ -40,7 +41,7 @@ internal class ProviderStore(context: Context) {
         if (prefs.contains("secret") && previous.none { it.optString("provider") == prefs.getString("provider", "") && it.optString("base") == prefs.getString("base", "") }) {
             previous += JSONObject().apply { listOf("provider", "api", "base", "model", "iv", "secret", "reasoning").forEach {
                 put(it, prefs.getString(it, if (it == "reasoning") "auto" else ""))
-            } }
+            }; put("imageInput", prefs.getBoolean("imageInput", true)) }
         }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key()); cipher.updateAAD(value.base.toByteArray(Charsets.UTF_8))
@@ -48,11 +49,12 @@ internal class ProviderStore(context: Context) {
         val b64 = Base64.getEncoder()
         val entries = previous.filterNot { it.optString("provider") == value.provider.name && it.optString("base") == value.base }
         val entry = JSONObject().put("provider", value.provider.name).put("api", value.api.name).put("base", value.base)
-            .put("model", value.model).put("reasoning", value.reasoning).put("iv", b64.encodeToString(cipher.iv))
+            .put("model", value.model).put("reasoning", value.reasoning).put("imageInput", value.imageInput).put("iv", b64.encodeToString(cipher.iv))
             .put("secret", b64.encodeToString(bytes))
         prefs.edit().putString("provider", value.provider.name).putString("api", value.api.name)
             .putString("base", value.base).putString("model", value.model).putString("iv", b64.encodeToString(cipher.iv))
             .putString("secret", b64.encodeToString(bytes)).putString("reasoning", value.reasoning)
+            .putBoolean("imageInput", value.imageInput)
             .putString("profiles", JSONArray(entries + entry).toString()).apply()
     }
 
@@ -69,7 +71,7 @@ internal class ProviderStore(context: Context) {
             cipher.updateAAD(base.toByteArray(Charsets.UTF_8))
             ProviderConfig(Provider.valueOf(entry.getString("provider")), Api.valueOf(entry.getString("api")), base,
                 entry.getString("model"), cipher.doFinal(Base64.getDecoder().decode(entry.getString("secret"))).toString(Charsets.UTF_8),
-                entry.optString("reasoning", "auto"))
+                entry.optString("reasoning", "auto"), entry.optBoolean("imageInput", true))
         }.getOrNull() }
         val current = load()
         return (saved + listOfNotNull(current.takeIf { it.key.isNotBlank() })).distinctBy { it.provider to it.base }

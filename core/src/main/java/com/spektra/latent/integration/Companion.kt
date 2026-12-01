@@ -253,6 +253,7 @@ private fun ProviderPanel(host: Integrations, configured: MutableState<ProviderC
     var model by remember { mutableStateOf(old.model) }
     var key by remember { mutableStateOf(old.key) }
     var reasoning by remember { mutableStateOf(old.reasoning) }
+    var imageInput by remember { mutableStateOf(old.imageInput) }
     var error by remember { mutableStateOf<String?>(null) }
     // what the provider said this key may use, once the person asked
     var offered by remember { mutableStateOf<List<String>?>(null) }
@@ -265,6 +266,7 @@ private fun ProviderPanel(host: Integrations, configured: MutableState<ProviderC
                 val saved = store.profiles().firstOrNull { it.provider == p }
                 provider = p; api = saved?.api ?: p.defaultApi; base = saved?.base ?: p.base; model = saved?.model ?: p.defaultModel
                 key = saved?.key.orEmpty(); reasoning = saved?.reasoning ?: "auto"; offered = null
+                imageInput = saved?.imageInput ?: true
             } },
                 size = BtnSize.Small, kind = if (p == provider) BtnKind.Key else BtnKind.Line)
         } }
@@ -278,6 +280,8 @@ private fun ProviderPanel(host: Integrations, configured: MutableState<ProviderC
     Input(tr(R.string.ui_0038), model, { model = it.take(160) })
     Txt(tr(R.string.ui_0039), Type.label)
     Chips(thinkingLevels(provider).map { Opt(it.first, it.second) }, reasoning, { reasoning = it }, wrap = true)
+    Btn(tr(if (imageInput) R.string.agent_vision_on else R.string.agent_vision_off), { imageInput = !imageInput }, size = BtnSize.Small)
+    Txt(tr(R.string.agent_vision_help), Type.label, color = Ink.Dim, maxLines = 5)
     Btn(tr(R.string.ui_0040), {
         asking = true
         // the list does not depend on the model; one is named only because an address is read from a whole configuration
@@ -308,7 +312,7 @@ private fun ProviderPanel(host: Integrations, configured: MutableState<ProviderC
     error?.let { Txt(it, Type.label, color = Ink.Rec, maxLines = 5) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Btn(tr(R.string.ui_0044), {
-            val next = ProviderConfig(provider, api, base.trim().trimEnd('/'), model.trim(), key.trim(), reasoning)
+            val next = ProviderConfig(provider, api, base.trim().trimEnd('/'), model.trim(), key.trim(), reasoning, imageInput)
             runCatching { store.save(next) }.onSuccess { configured.value = next; done() }.onFailure { error = safe(it) }
         }, kind = BtnKind.Key, size = BtnSize.Small)
         Btn(tr(R.string.ui_0045), { store.clear(); configured.value = store.load(); done() }, size = BtnSize.Small)

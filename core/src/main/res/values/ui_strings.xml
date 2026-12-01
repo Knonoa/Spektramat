@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="agent_vision_on">Image input: on</string>
+    <string name="agent_vision_off">Image input: off</string>
+    <string name="agent_vision_help">Use a model that supports images. When requested for editing, small previews are sent to your model provider. Original files stay on your device. Turn this off for text-only models.</string>
     <string name="ui_0000">"Photo export"</string>
     <string name="ui_0001">"Preparing photos…"</string>
     <string name="ui_0002">"Rendering · %1$s items remaining"</string>

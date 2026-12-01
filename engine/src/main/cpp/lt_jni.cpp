@@ -27,6 +27,7 @@
 #include "color_spaces.hpp"
 #include "engine_image.hpp"
 #include "hdr_jpeg.hpp"
+#include "heif_decode.hpp"
 #include "lt_fast.hpp"
 #include "lt_tables.hpp"
 #include "lt_video.hpp"
@@ -568,6 +569,18 @@ NATIVE(jlong, decodeHdrJpeg)(JNIEnv* env, jobject, jstring jpath, jint maxEdge) 
         throw_io(env, e.what());
     }
     return 0;
+}
+
+NATIVE(jintArray, probeHeif)(JNIEnv* env, jobject, jstring path, jboolean avif) {
+    std::string error; int w=0,h=0;
+    if(!spk::android_io::heif_probe(str(env,path),avif==JNI_TRUE,w,h,error)){throw_io(env,error);return nullptr;}
+    const jint v[]{w,h};auto out=env->NewIntArray(2);if(out)env->SetIntArrayRegion(out,0,2,v);return out;
+}
+NATIVE(jlong, decodeHeif)(JNIEnv* env, jobject, jstring path, jboolean avif, jint edge) {
+    try {auto image=std::make_shared<LinearImage>();std::string error;
+        if(spk::android_io::heif_decode(str(env,path),avif==JNI_TRUE,edge,*image,error))return publish(std::move(image));
+        throw_io(env,error);
+    }catch(const std::exception& e){throw_io(env,e.what());}return 0;
 }
 
 NATIVE(jlong, decodeFile)(JNIEnv* env, jobject, jstring jpath, jint maxEdge, jboolean lensShading) {

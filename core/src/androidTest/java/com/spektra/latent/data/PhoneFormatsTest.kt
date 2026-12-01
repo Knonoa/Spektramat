@@ -6,6 +6,8 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.spektra.latent.LatentApp
+import com.spektra.latent.R
+import com.spektra.latent.i18n.tr
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -16,7 +18,6 @@ import java.io.IOException
 @RunWith(AndroidJUnit4::class)
 class PhoneFormatsTest {
     @Test fun heicAndAvifAreDiscoveredWithoutExtensionsAndKeepFullSizeForNativeRender() {
-        assumeTrue(Build.VERSION.SDK_INT >= 34)
         for (asset in listOf("sdr.heic", "sdr.avif", "sdr.webp")) fixture(asset) { file ->
             assertArrayEquals(asset, intArrayOf(64, 32), Decoder.probe(file))
             Decoder.decode(file, 0).use { original ->
@@ -48,12 +49,15 @@ class PhoneFormatsTest {
         }
     }
 
-    @Test fun highBitDepthAndGainMapAreNotSilentlyDecodedAsSdr() {
-        assumeTrue(Build.VERSION.SDK_INT >= 31)
+    @Test fun highBitDepthHeicAndAvifUseNativeFloatDecoding() {
         for (asset in listOf("10bit.heic", "10bit.avif")) fixture(asset) { file ->
-            val error = assertThrows(IOException::class.java) { Decoder.probe(file) }
-            assertEquals(asset, PhoneImageFormat.PRECISION_ERROR, error.message)
-            assertThrows(IOException::class.java) { Decoder.decode(file, 0).close() }
+            val size = Decoder.probe(file)!!
+            Decoder.decode(file, 0).use { image ->
+                assertArrayEquals(asset, size, intArrayOf(image.width, image.height))
+                assertFalse(image.previewOnly)
+                val samples = image.pixels().asFloatBuffer()
+                assertTrue((0 until samples.limit()).all { samples[it].isFinite() })
+            }
         }
     }
 
@@ -62,7 +66,10 @@ class PhoneFormatsTest {
         for (e in listOf(
             assertThrows(IOException::class.java) { Decoder.probe(file) },
             assertThrows(IOException::class.java) { Decoder.decode(file, 0).close() },
-        )) assertTrue(e.message.orEmpty(), e.message.orEmpty().contains("未降为 SDR"))
+        )) {
+            assertEquals(tr(R.string.ui_0901), e.message)
+            assertNotNull("The native HDR decoding failure should be retained", e.cause)
+        }
     }
 
     @Test fun adobeGainMapPreservesShadowsHighlightsAndOrientationAtBothSizes() =

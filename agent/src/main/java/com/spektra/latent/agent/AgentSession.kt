@@ -36,7 +36,7 @@ enum class Provider(val title: String, val base: String, val defaultApi: Api, va
 }
 
 data class ProviderConfig(val provider: Provider, val api: Api, val base: String, val model: String, val key: String,
-    val reasoning: String = "auto") {
+    val reasoning: String = "auto", val imageInput: Boolean = true) {
     fun endpoint(): URI {
         val uri = runCatching { URI(base.trim()) }.getOrNull()
         require(uri != null && !uri.host.isNullOrBlank() && uri.userInfo == null &&

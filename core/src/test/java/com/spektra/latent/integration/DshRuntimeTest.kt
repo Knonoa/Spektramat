@@ -11,6 +11,31 @@ import java.io.File
 import java.util.UUID
 
 class DshRuntimeTest {
+    @Test fun imageModalityIsDeclaredForEveryProviderAndCanBeDisabled() {
+        for (p in Provider.entries) {
+            val config = ProviderConfig(p, p.defaultApi, p.base.ifBlank { "https://example.test/v1" },
+                p.defaultModel.ifBlank { "vision-model" }, "not-a-real-key")
+            fun input(c: ProviderConfig): List<String> {
+                val rows = JSONArray(engineConfig(c, 8765).replace(Regex("!!js '[^']*'"), "\"expression\""))
+                val route = (0 until rows.length()).map(rows::getJSONObject).single { it.optString("id") == "llm-pi-ai" }
+                    .getJSONObject("config").getJSONObject("providers").getJSONObject("filin")
+                val list = route.getJSONArray("models").getJSONObject(0).getJSONArray("input")
+                return List(list.length()) { list.getString(it) }
+            }
+            assertEquals(p.name, listOf("text", "image"), input(config))
+            assertEquals(p.name, listOf("text"), input(config.copy(imageInput = false)))
+        }
+    }
+
+    @Test fun previewIdentityChangesWithExposureBordersAndDate() {
+        val look = com.spektra.latent.model.Look()
+        assertEquals(visualLookToken(look), visualLookToken(look.copy()))
+        assertNotEquals(visualLookToken(look), visualLookToken(look.copy(exposure = 1f)))
+        assertNotEquals(visualLookToken(look), visualLookToken(look.copy(edge = look.edge.copy(on = true))))
+        assertNotEquals(visualLookToken(look), visualLookToken(look.copy(date = look.date.copy(on = true))))
+        assertEquals(64, visualLookToken(look).length)
+    }
+
     @Test fun chosenReasoningIsIncludedInTheDshRoute() {
         val config = ProviderConfig(Provider.Custom, Api.Chat, "https://example.test/v1", "model", "key", "medium")
         val rows = JSONArray(engineConfig(config, 8765).replace(Regex("!!js '[^']*'"), "\"expression\""))

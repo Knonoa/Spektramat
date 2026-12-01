@@ -219,7 +219,7 @@ class PhotoProxyStore internal constructor(context: Context, private val directo
         private const val MAGIC = 0x53504b50
         private const val VERSION = 1
         private const val DISK_BUDGET = 192L * 1024 * 1024
-        private const val DECODER = "linear-source-v1"
+        private const val DECODER = "linear-source-v2-native-hdr"
         @Volatile private var shared: PhotoProxyStore? = null
 
         fun get(context: Context): PhotoProxyStore = shared ?: synchronized(this) {

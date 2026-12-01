@@ -43,3 +43,7 @@ bash tools/build-filin-ubuntu.sh ../reference-dsh/dsh-Go "$PWD/build/filin-runti
 ```
 
 镜像构建使用 [dsh-Go](https://github.com/ccch1mneyyy/dsh-Go/tree/d73c679c37b40466827e22a55b46f3e0c74ca7a1/runtime) 的固定版本构建流程，以及 Ubuntu Base、Termux PRoot、Node.js 和 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。生成的许可证和来源说明随镜像保留。使用该构建前应以对应设备验证首次启动、后台保活、模型服务商和需要交互确认的摄影工具。
+
+## 图像输入
+
+服务商配置的“图像输入”开关会同时设置 DSH 模型的 text/image 输入能力与私有 MCP 图像工具。需选用支持图像及工具调用的模型；纯文本模型应关闭。队列拼图、原图代理及调参后的完整效果图通过 MCP image 内容进入 DSH 的附件与模型消息链路，原文件不随预览上传。详见 [看图与调参闭环](agent-mcp.zh-CN.md#小菲的看图与调参闭环)。

@@ -234,7 +234,7 @@ internal class FilinRuntime(private val app: LatentApp, private val host: Integr
             currentCoroutineContext().ensureActive()
             app.dsh.activeTools(DshToolScope(currentCoroutineContext().job, FilinTurn(::status), before = { name ->
                 val step = FilinStep(_view.value.steps.size + 1, (host.server.toolsFor(com.spektra.latent.plugin.Caller.INSIDE).firstOrNull { it.name == name }?.tool?.title ?: name).take(120))
-                check(step.index <= 16) { tr(R.string.ui_1019) }
+                check(step.index <= 32) { tr(R.string.ui_1019) }
                 commit(record.copy(view = _view.value.copy(phase = FilinPhase.RunningTool,
                     detail = tr(R.string.ui_1020, (step.title)), steps = _view.value.steps + step)))
                 step.index

@@ -289,6 +289,8 @@ private fun Places(app: LatentApp, s: Startup.Ready, incoming: List<Uri>, onInco
         integrations.goBack = { back().also { integrations.place.value = screen.id() } }
         integrations.workbench = { toBench(it); integrations.place.value = screen.id() }
         integrations.removeBench = ::removeFromBench
+        integrations.benchPhotos = { benchFrames.map { it.id } }
+        integrations.currentPhoto = { bench?.id }
         integrations.activeRoll = { strip }
         integrations.rollNegative = { if (strip == null) false else rollState.negative }
         integrations.closeRoll = { if (strip == null) false else { closeStrip(); true } }
@@ -312,6 +314,7 @@ private fun Places(app: LatentApp, s: Startup.Ready, incoming: List<Uri>, onInco
         onDispose {
             integrations.place.value = null; integrations.openPage = null; integrations.goBack = null
             integrations.workbench = null; integrations.removeBench = null; integrations.activeRoll = null; integrations.rollNegative = null
+            integrations.benchPhotos = null; integrations.currentPhoto = null
             integrations.closeRoll = null; integrations.viewRoll = null; integrations.changeRoll = null
             integrations.requestPhotos = null; integrations.pickLayers = null; integrations.sharePrints = null; integrations.notify = null; integrations.shell = null
         }

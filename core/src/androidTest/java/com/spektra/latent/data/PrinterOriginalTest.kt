@@ -32,9 +32,13 @@ class PrinterOriginalTest {
     )
 
     @Test fun heicAndMotionPhotoExportTheFullResolutionStill() {
-        org.junit.Assume.assumeTrue(Build.VERSION.SDK_INT >= 34)
         assertNativeExports("phone-formats", listOf("sdr.heic", "sdr.avif", "motion.jpg"))
     }
+
+    @Test fun hdrNativeExportsReopenOriginalAfterTinyProxy() = assertNativeExports(
+        "hdr-formats", listOf("10bit-pq.heic", "12bit-hlg.heic", "10bit-hlg.avif", "12bit-pq.avif",
+            "apple-gain.heic", "iso-gain.heic", "iso-gain.avif", "16bit-pq.png", "16bit-hlg.png"),
+    )
 
     private fun assertNativeExports(folder: String, files: List<String>) = runBlocking {
         val app = ApplicationProvider.getApplicationContext<LatentApp>()
@@ -59,10 +63,14 @@ class PrinterOriginalTest {
                         look.finish(), look.finishTable())
                 }
                 expected.use {
-                    val printed = Printer.print(app, startup.library, frame, look, 0, PrintFormat.DNG) { }
+                    for (format in PrintFormat.entries) {
+                    val printed = Printer.print(app, startup.library, frame, look, 0, format) { }
                     try {
                         assertEquals(name, size[0], printed.width); assertEquals(name, size[1], printed.height)
+                        assertTrue("$name/$format missing from gallery", printed.inGallery)
                         val bytes = app.contentResolver.openInputStream(printed.uri)!!.use { it.readBytes() }
+                        assertTrue("$name/$format empty export", bytes.isNotEmpty())
+                        if (format != PrintFormat.DNG) continue
                         val expectedSamples = expected.pixels().asFloatBuffer()
                         val saved = File(app.cacheDir, "original-result-${System.nanoTime()}.dng")
                         try {
@@ -78,6 +86,7 @@ class PrinterOriginalTest {
                     } finally {
                         printed.shown.recycle()
                         app.contentResolver.delete(printed.uri, null, null)
+                    }
                     }
                 }
                 assertArrayEquals("$name original bytes", originalHash, hash(file))

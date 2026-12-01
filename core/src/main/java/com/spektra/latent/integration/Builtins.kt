@@ -93,6 +93,19 @@ internal suspend fun Integrations.installBuiltins(app: LatentApp) {
     })
     install(plugin("library", "片库和工作台", Capability.LIBRARY_READ, Capability.LIBRARY_WRITE) {
         addPage(descriptor("library", "冲印室", 30))
+        tool("workspace", "读取工作台图片队列和当前图片", Schema.obj("offset" to Schema.integer("起始位置", 0),
+            "limit" to Schema.integer("最多 60 张", 1, 60)), read = true) { c ->
+            val queue = visuals.queue(); val offset = (c.long("offset") ?: 0).coerceAtMost(queue.size.toLong()).toInt()
+            out("current_photo" to visuals.currentId()?.let(lib::frame)?.let(visuals::info), "total" to queue.size,
+                "offset" to offset, "photos" to JSONArray(queue.drop(offset).take(c.long("limit")?.toInt() ?: 30).mapNotNull(lib::frame).map(visuals::info)))
+        }
+        tool("queue_preview", "查看带编号的工作台队列图片", Schema.obj("offset" to Schema.integer("起始位置", 0),
+            "limit" to Schema.integer("每页最多 6 张", 1, 6)),
+            detail = "返回工作台队列的实际图片拼图，标注顺序与照片 ID。分页查看；会将小尺寸代理发送给模型服务商。外部调用需要手机确认。") { c ->
+            val queue = visuals.queue(); val offset = (c.long("offset") ?: 0).coerceAtMost(queue.size.toLong()).toInt()
+            val selected = queue.drop(offset).take(c.long("limit")?.toInt() ?: 6)
+            if (selected.isEmpty()) out("total" to queue.size, "photos" to JSONArray()) else visuals.contact(selected, offset)
+        }
         tool("projects", "列出项目", read = true) { ToolResult.json(JSONArray(lib.rolls.value.take(100).map { obj("id" to it.id, "name" to it.name, "count" to it.frames.size) })) }
         tool("photos", "列出照片", Schema.obj("project" to id, "offset" to Schema.integer("从第几条开始", 0), "limit" to Schema.integer("最多 60 条", 1, 60)), read = true) { c ->
             val all = c.long("project")?.let { project(it).frames } ?: lib.rolls.value.flatMap { it.frames }
@@ -126,12 +139,12 @@ internal suspend fun Integrations.installBuiltins(app: LatentApp) {
                 "iso" to f.iso, "exposure_seconds" to f.shutter, "aperture" to f.aperture, "focal_mm" to f.focal,
                 "paper" to f.look.paper, "revision" to f.revision, "bytes" to f.file.length(), "prints" to lib.prints(f.id).size)
         }
-        tool("preview", "查看一张照片当前效果的小图", Schema.obj("id" to id, required = listOf("id")),
-            detail = "返回一张最长边 640 像素的 JPEG，是照片当前的胶片与调节效果；原图不会被发送。外部读取需要在手机上确认。") { c ->
-            val f = frame(c.id())
-            val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { f.thumb.takeIf { it.isFile }?.readBytes() }
-                ?: error("这张照片还没有预览图。")
-            ToolResult.image(bytes, "image/jpeg", "${f.name} · ${FilmEngine.catalog.film(f.look.film)?.name ?: f.look.film}")
+        tool("preview", "查看当前图片、原图或修改后的效果", Schema.obj("id" to id,
+            "view" to Schema.string("current 跟随编辑页；effect 含胶片、片边与日期；original 未调原图；adjustments 仅基础调整", listOf("current", "effect", "original", "adjustments")),
+            "long_edge" to Schema.integer("代理长边，默认 960 像素", 256, 1280)),
+            detail = "省略 id 时查看工作台当前图片。按实时参数重新渲染低分辨率代理，返回图像及 revision、look_token、view、look；不会读取旧缩略图或发送原始文件。调参后用 effect 核对完整效果。外部调用需要手机确认。") { c ->
+            visuals.preview(c.long("id") ?: visuals.currentId() ?: error("工作台没有当前图片，请指定照片 ID。"),
+                c.string("view") ?: "current", c.long("long_edge")?.toInt() ?: 960)
         }
         tool("delete_photos", "从片库删除照片", Schema.obj(ids, required = listOf("ids")), confirm = true,
             detail = "从片库移除所选照片。App 管理的原片随之删除；仍被成片或别的照片共用的原片会保留。需要手机确认。") { c ->
@@ -178,11 +191,19 @@ internal suspend fun Integrations.installBuiltins(app: LatentApp) {
                 "formats" to JSONArray(Format.entries.map { it.id }))
         }
         tool("look", "读取照片调节与胶片参数", Schema.obj("id" to id, required = listOf("id")), read = true) { c ->
-            val f = frame(c.id()); out("photo" to f.summary(), "look" to f.look.toJson())
+            val f = frame(c.id()); out("photo" to visuals.info(f), "look" to visuals.look(f).toJson())
         }
         tool("edit", "调整照片（完整胶片算法用于最终冲印）", Schema.obj("id" to id, "patch" to jsonText, required = listOf("id", "patch")),
-            detail = "按 JSON 对象文本修改照片的曝光、色温、胶片、相纸、白位、曲线、色彩、片边、日期、柔焦、眩光、辉光等。先用 darkroom__look 查询字段，patch 只填要改的项。") { c ->
-            val f = frame(c.id()); val next = look(f.look, c); saveLook(f, next); out("id" to f.id, "look" to next.toJson())
+            detail = "按 JSON 对象文本修改照片的曝光、色温、胶片、相纸、白位、曲线、色彩、片边、日期、柔焦、眩光、辉光等。先用 darkroom__look 查询字段，patch 只填要改的项。内置视觉模型调参后直接收到本次参数的完整效果图；preview_error 表示参数已保存但须重新查看，勿重复提交。") { c ->
+            val f = frame(c.id()); val next = look(visuals.look(f), c); saveLook(f, next)
+            val metadata = obj("id" to f.id, "look" to next.toJson(), "look_token" to visualLookToken(next), "saved" to true)
+            if (c.caller == Caller.INSIDE && providerStore.load().imageInput) {
+                try {
+                    val preview = visuals.preview(f.id, "effect", expected = next)
+                    ToolResult(listOf(Content.Text(metadata.toString())) + preview.content, structured = metadata)
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { ToolResult.json(metadata.put("preview_error", "参数已保存，但预览生成失败；请调用 library__preview 重试，不要重复提交修改。")) }
+            } else ToolResult.json(metadata)
         }
         tool("add_exposure_layers", "打开照片选择器添加多重曝光图层", Schema.obj("id" to id, required = listOf("id")), detail = "选择底片后，在手机文件选择器导入多重曝光图层，最多五张（含底图）。") { c ->
             val f = frame(c.id()); require(f.look.creative.layers.size < CreativeLook.MAX_LAYERS) { "已达到多重曝光图层上限。" }

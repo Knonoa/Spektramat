@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PIL import Image
 
-DEST = Path(__file__).resolve().parents[2] / "app/src/androidTest/assets/phone-formats"
+DEST = Path(__file__).resolve().parents[2] / "core/src/androidTest/assets/phone-formats"
 XMP = b"http://ns.adobe.com/xap/1.0/\0"
 ISO = b"urn:iso:std:iso:ts:21496:-1\0"
 

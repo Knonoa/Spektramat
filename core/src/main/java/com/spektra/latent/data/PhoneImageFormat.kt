@@ -7,7 +7,7 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 
-/** Check actual sample declarations before handing an ISO still to the 8-bit Android decoder. */
+/** Detect actual file contents; HEIF/AVIF use native high precision codecs. */
 internal object PhoneImageFormat {
     enum class Kind { Native, Platform8, Jpeg, HdrJpeg, Heif, Avif, Unknown }
     private val heifBrands = setOf("heic", "heix", "heim", "heis", "mif1")
@@ -40,66 +40,6 @@ internal object PhoneImageFormat {
                 }
             }
             else -> Kind.Unknown
-        }
-    }
-
-    fun requireSdr8(file: File, kind: Kind) {
-        RandomAccessFile(file, "r").use { input ->
-            var depthKnown = false
-            // The image item properties live in meta/iprp/ipco. Never scan compressed payloads.
-            fun visit(end: Long, parent: String) {
-                while (end - input.filePointer >= 8) {
-                    val property = input.box(end)
-                    val bytes = property.end - property.data
-                    when (parent to property.type) {
-                        "" to "meta" -> if (bytes >= 4) { input.skipBytes(4); visit(property.end, "meta") }
-                        "meta" to "iinf" -> if (bytes >= 6) {
-                            val version = input.readUnsignedByte()
-                            val headerSize = if (version == 0) 6 else 8
-                            if (bytes >= headerSize) { input.skipBytes(headerSize - 1); visit(property.end, "iinf") }
-                        }
-                        "iinf" to "infe" -> if (bytes >= 12) {
-                            val version = input.readUnsignedByte()
-                            val typeOffset = when (version) { 2 -> 8; 3 -> 10; else -> 0 }
-                            if (typeOffset > 0 && bytes >= typeOffset + 4) {
-                                input.skipBytes(typeOffset - 1)
-                                if (input.fourCc() == "tmap") rejectPrecision()
-                            }
-                        }
-                        "meta" to "iprp" -> visit(property.end, "iprp")
-                        "iprp" to "ipco" -> visit(property.end, "ipco")
-                        "ipco" to "hvcC" -> if (kind == Kind.Heif && bytes >= 19) {
-                            input.skipBytes(17)
-                            if ((input.readUnsignedByte() or input.readUnsignedByte()) and 7 != 0) rejectPrecision()
-                            depthKnown = true
-                        }
-                        "ipco" to "av1C" -> if (kind == Kind.Avif && bytes >= 4) {
-                            input.skipBytes(2)
-                            if (input.readUnsignedByte() and 0x60 != 0) rejectPrecision()
-                            depthKnown = true
-                        }
-                        "ipco" to "pixi" -> if (bytes >= 5) {
-                            input.skipBytes(4)
-                            val channels = input.readUnsignedByte()
-                            if (channels.toLong() > bytes - 5) throw IOException(tr(R.string.ui_0918))
-                            repeat(channels) { if (input.readUnsignedByte() > 8) rejectPrecision() }
-                        }
-                        "ipco" to "colr" -> if (bytes >= 10 && input.fourCc() == "nclx") {
-                            input.skipBytes(2)
-                            if (input.readUnsignedShort() in setOf(16, 18)) rejectPrecision() // PQ, HLG
-                        }
-                        "ipco" to "auxC" -> if (bytes in 5..4096) {
-                            input.skipBytes(4)
-                            val type = ByteArray((bytes - 4).toInt()).also { input.readFully(it) }
-                                .toString(Charsets.US_ASCII).substringBefore('\u0000')
-                            if ("hdrgainmap" in type.lowercase() || "21496" in type) rejectPrecision()
-                        }
-                    }
-                    input.seek(property.end)
-                }
-            }
-            visit(input.length(), "")
-            if (!depthKnown) throw IOException(tr(R.string.ui_0919))
         }
     }
 

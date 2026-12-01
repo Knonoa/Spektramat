@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="agent_vision_on">图片理解：已开启</string>
+    <string name="agent_vision_off">图片理解：已关闭</string>
+    <string name="agent_vision_help">请选择支持图片的模型。修图时按需发送小尺寸预览给模型服务商，原始文件留在本机。纯文本模型请关闭此项。</string>
     <string name="ui_0000">"照片导出"</string>
     <string name="ui_0001">"正在准备照片…"</string>
     <string name="ui_0002">"正在冲印，队列还有 %1$s 项"</string>

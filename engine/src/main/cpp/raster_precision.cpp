@@ -1,5 +1,6 @@
 #include "raster_precision.hpp"
 #include "image_orientation.hpp"
+#include "heif_decode.hpp"
 #include "third_party/lcms2/include/lcms2.h"
 #include <tiffio.h>
 #include <zlib.h>
@@ -69,12 +70,15 @@ bool jpeg_profile(const Bytes& b, Bytes& profile, std::string& error) {
     return true;
 }
 
-struct PngColor { Bytes icc; double gamma=0; bool srgb=false; bool chroma=false; int orientation=1; cmsCIExyY white{}; cmsCIExyYTRIPLE primaries{}; };
+struct PngColor { Bytes icc; double gamma=0; bool srgb=false; bool chroma=false; int orientation=1; int cicpPrimaries=-1,cicpTransfer=-1; cmsCIExyY white{}; cmsCIExyYTRIPLE primaries{}; };
 bool png_profile(const Bytes& b, PngColor& c, std::string& error) {
     for (size_t pos=8; b.size()-pos>=12;) {
         const size_t len=be32(b.data()+pos); if (len>b.size()-pos-12) { error="truncated PNG metadata"; return false; }
         const auto p=b.data()+pos+8; const auto type=b.data()+pos+4;
-        if (std::memcmp(type,"iCCP",4)==0) {
+        if (std::memcmp(type,"cICP",4)==0) {
+            if(len!=4 || p[2]!=0 || p[3]!=1) { error="invalid PNG cICP RGB encoding";return false; }
+            c.cicpPrimaries=p[0];c.cicpTransfer=p[1];
+        } else if (std::memcmp(type,"iCCP",4)==0) {
             size_t k=0; while(k<len && p[k]) ++k;
             if (k==0 || k>79 || k+2>=len || p[k+1]!=0) { error="invalid PNG ICC profile"; return false; }
             uLongf size=16*1024*1024; c.icc.resize(size);
@@ -246,7 +250,9 @@ bool raster_decode(const std::string& path,int max_edge,LinearImage& out,std::st
         Bytes icc; PngColor png; Profile profile;
         if(jpeg_signature(b) && !jpeg_profile(b,icc,error)) return false;
         if(png_signature(b)) { if(!png_profile(b,png,error)) return false; icc=std::move(png.icc); }
-        if(!icc.empty()) profile.p=cmsOpenProfileFromMem(icc.data(),(cmsUInt32Number)icc.size());
+        if(png.cicpPrimaries>=0){
+            if(!cicp_linear(rgb,png.cicpPrimaries,png.cicpTransfer,error))return false;
+        } else if(!icc.empty()) profile.p=cmsOpenProfileFromMem(icc.data(),(cmsUInt32Number)icc.size());
         else if(!png.srgb && (png.gamma>0 || png.chroma)) {
             cmsCIExyY white=png.chroma?png.white:cmsCIExyY{.3127,.3290,1};
             cmsCIExyYTRIPLE prim=png.chroma?png.primaries:cmsCIExyYTRIPLE{{.64,.33,1},{.30,.60,1},{.15,.06,1}};
@@ -255,7 +261,7 @@ bool raster_decode(const std::string& path,int max_edge,LinearImage& out,std::st
             cmsToneCurve* curves[3]={g,g,g}; profile.p=cmsCreateRGBProfile(&white,&prim,curves); cmsFreeToneCurve(g);
         } else profile.p=cmsCreate_sRGBProfile();
         const bool gray=!icc.empty() && profile.p && cmsGetColorSpace(profile.p)==cmsSigGrayData && n<=2;
-        if(!colour(rgb,profile.p,gray,error)) return false;
+        if(png.cicpPrimaries<0 && !colour(rgb,profile.p,gray,error)) return false;
         orient(rgb,w,h,png_signature(b)?png.orientation:image_orientation(b.data(),b.size()).value);
         image.width=w; image.height=h; image.rgb=std::move(rgb); image.developer="raster-float";
     }

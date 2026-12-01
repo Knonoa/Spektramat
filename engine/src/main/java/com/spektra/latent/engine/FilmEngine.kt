@@ -427,6 +427,8 @@ object FilmEngine {
     /** A validated JPEG with an HDR gain map. No fallback to the base JPEG. */
     fun probeHdrJpeg(path: String): IntArray = Native.probeHdrJpeg(path)
     fun decodeHdrJpeg(path: String, maxEdge: Int): LinearImage = LinearImage(Native.decodeHdrJpeg(path, maxEdge))
+    fun probeHeif(path: String, avif: Boolean): IntArray = Native.probeHeif(path, avif)
+    fun decodeHeif(path: String, avif: Boolean, maxEdge: Int): LinearImage = LinearImage(Native.decodeHeif(path, avif, maxEdge))
 
     /**
      * Develops a supported original directly into colour-managed float32 RGB.

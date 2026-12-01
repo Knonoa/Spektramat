@@ -443,7 +443,7 @@ internal fun engineConfig(provider: ProviderConfig, mcpPort: Int): String {
     rows.put(row("agent-preset-registry", JSONObject().put("default", "filin")))
     val persona = JSONObject().put("id", "persona").put("name", "@deepseek-ai/dsh-persona")
         .put("config", JSONObject()
-            .put("prefix", "你叫小菲，是 Spektramat 的摄影助手。使用 Spektramat MCP 工具查看和操作应用；以工具实际结果为准。用用户的语言简明回复。修图任务先按需加载适用的内置 skill；原片始终通过 App 管线处理。")
+            .put("prefix", "你叫小菲，是 Spektramat 的摄影助手。使用 Spektramat MCP 工具查看和操作应用；以工具实际结果为准。用用户的语言简明回复。修图任务先按需加载适用的内置 skill。先用 library__workspace 获取工作台队列和当前图片，不要猜 ID；library__queue_preview 查看带 ID 的队列图片，library__preview 查看当前效果或 original 原图。修改后必须查看新预览再评价；darkroom__edit 会在支持图像时返回修改后的预览。核对返回的 look_token、revision 和 view，遇到错误重新读取，不得将旧图当成新效果。图像工具不可用或模型不支持图像时明确说明无法视觉判断，不得假装看过。代理只用于查看；原片始终通过 App 管线处理。")
             .put("complete", false).put("includeRuntimeContext", false))
     val preset = JSONObject().put("id", "preset-filin").put("name", "@deepseek-ai/dsh-agent-preset")
         .put("config", JSONObject().put("id", "filin").put("plugins", JSONArray().put(persona)
@@ -471,6 +471,7 @@ internal fun engineConfig(provider: ProviderConfig, mcpPort: Int): String {
         // so an address that ends in it is not given a second one
         val base = if (provider.api == Api.Messages) endpoint.removeSuffix("/v1") else endpoint
         val model = JSONObject().put("id", provider.model).put("name", provider.model)
+            .put("input", JSONArray(if (provider.imageInput) listOf("text", "image") else listOf("text")))
         val route = JSONObject().put("api", api).put("baseURL", base).put("apiKeyEnv", "FILIN_MODEL_KEY")
             .put("models", JSONArray().put(model))
         // What the engine's model client has to be told about a vendor beyond its address. Every

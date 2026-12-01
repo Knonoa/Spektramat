@@ -28,6 +28,7 @@ object Decoder {
     fun probe(file: File): IntArray? = when (val kind = supportedKind(file)) {
         Kind.Native, Kind.Jpeg -> FilmEngine.probe(file.path)
         Kind.HdrJpeg -> hdrJpeg { FilmEngine.probeHdrJpeg(file.path) }
+        Kind.Heif, Kind.Avif -> FilmEngine.probeHeif(file.path, kind == Kind.Avif)
         else -> if (Build.VERSION.SDK_INT >= 28) {
             // Stop at the header; ImageInfo already includes the encoded orientation.
             var dimensions: IntArray? = null
@@ -80,6 +81,7 @@ object Decoder {
         val kind = supportedKind(file)
         if (kind == Kind.Native || kind == Kind.Jpeg) return FilmEngine.decode(file.path, maxEdge, lensShading)
         if (kind == Kind.HdrJpeg) return hdrJpeg { FilmEngine.decodeHdrJpeg(file.path, maxEdge) }
+        if (kind == Kind.Heif || kind == Kind.Avif) return FilmEngine.decodeHeif(file.path, kind == Kind.Avif, maxEdge)
         val bitmap = try { platform8(file) } catch (e: ImageDecoder.DecodeException) {
             throw unreadable(kind, e)
         } ?: throw unreadable(kind)
@@ -143,12 +145,7 @@ object Decoder {
 
     private fun supportedKind(file: File): Kind = when (val kind = PhoneImageFormat.kind(file)) {
         Kind.Jpeg -> PhoneImageFormat.jpegKind(file)
-        Kind.Heif, Kind.Avif -> {
-            if (Build.VERSION.SDK_INT < (if (kind == Kind.Heif) 28 else 31)) {
-                throw IOException(if (kind == Kind.Heif) tr(R.string.ui_0904) else tr(R.string.ui_0905))
-            }
-            kind.also { PhoneImageFormat.requireSdr8(file, kind) }
-        }
+        Kind.Heif, Kind.Avif -> kind
         Kind.Unknown -> if (FilmEngine.isRaw(file.path)) Kind.Native else throw IOException(
             tr(R.string.ui_0906)
         )
