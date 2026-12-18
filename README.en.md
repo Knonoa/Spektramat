@@ -8,6 +8,8 @@
 
 [中文](README.md) · English · **[Download for Android](https://github.com/Knonoa/Spektramat/releases)** · [Watch the introduction](docs/media/v0.1.0/spektramat-v010-landscape.mp4)
 
+**[Download the 0.1.0-preview.6-dev APK](https://github.com/Knonoa/Spektramat/raw/refs/heads/main/dist/Xiaofei-20261217/Spektramat-Xiaofei-AI-arm64-debug.apk)** · ARM64 debug build with Xiaofei and Newsroom · [Installation notes, limitations and test results](dist/Xiaofei-20261217/README.zh-CN.md) (Chinese).
+
 [![Spektramat: a spectral film darkroom for Android](docs/media/v0.1.0/cover-landscape.jpg)](docs/media/v0.1.0/spektramat-v010-landscape.mp4)
 
 Start with an original. Adjust exposure and color, choose a film, then work with paper and filtration under the enlarger. Spektramat brings that process to your phone: **25 films, 27 LUT looks, 9 papers, reusable recipes and a complete photo engine.** Photo processing runs locally on your device.

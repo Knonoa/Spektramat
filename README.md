@@ -8,6 +8,8 @@
 
 中文 · [English](README.en.md) · **[下载 Android 版](https://github.com/Knonoa/Spektramat/releases)** · [观看介绍](docs/media/v0.1.0/spektramat-v010-landscape.mp4)
 
+**[下载 0.1.0-preview.6-dev 预览版 APK](https://github.com/Knonoa/Spektramat/raw/refs/heads/main/dist/Xiaofei-20261217/Spektramat-Xiaofei-AI-arm64-debug.apk)** · ARM64 调试包，含小菲和彩蛋 · [安装说明、使用边界与测试记录](dist/Xiaofei-20261217/README.zh-CN.md)
+
 [![Spektramat：把光谱胶片冲印带到 Android](docs/media/v0.1.0/cover-landscape.jpg)](docs/media/v0.1.0/spektramat-v010-landscape.mp4)
 
 从一张原片出发，调好曝光与颜色，挑选胶片，在放大机下决定相纸与滤色，最后冲印成片。Spektramat 把这一套流程装进手机：**25 款胶片、27 个 LUT 外观、9 款相纸、可保存的配方，以及完整照片引擎。** 照片处理在设备本地完成。
