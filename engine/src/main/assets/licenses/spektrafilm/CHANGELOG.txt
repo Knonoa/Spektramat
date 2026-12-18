@@ -35,3 +35,27 @@ asset hash/version, signed HDR shaper and SHA-256 of each generated table.
 These derived preview LUT data remain under CC BY-SA 4.0 with the original
 authors and sources credited above. Android preview/white mapping changes
 are by the Spektramat contributors: https://github.com/Knonoa/Spektramat.
+
+Film lab (2026-12-14)
+---------------------
+Spektramat generates custom colour negatives in memory from the original
+negative data and estimated or edited zone spectra. It modifies sensitivity,
+log exposure and density responses without modifying the measured assets.
+Portable .spekfilm references identify their base and carry the model deltas.
+The optional 33/65-point SDR sRGB cubes sample the non-spatial film and print
+response. These derived profile encodings retain the attribution and CC BY-SA
+4.0 terms above. This does not relicense unrelated imported third-party LUTs.
+
+Reference initializer v1 (2026-12-14)
+--------------------------------------
+Spektramat contributors trained engine/reference-v1.bin on synthetic colour
+samples rendered with the Portra 400 / Portra Endura profile data credited
+above. The network predicts nine editable style parameters, not measured
+spectra. The distributed weights and normalization data are provided under
+CC BY-SA 4.0. Training scripts and model notes: tools/reference_net/.
+
+Photo preview LUTs v2 (2026-12-15)
+----------------------------------
+Spektramat contributors rebaked the 68 bundled preview cubes with the
+photo-signed-log-v2 sampling grid. Source credits and CC BY-SA 4.0 terms
+for these derived preview data remain as above.

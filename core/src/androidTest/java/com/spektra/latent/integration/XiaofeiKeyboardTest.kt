@@ -90,7 +90,8 @@ class XiaofeiKeyboardTest {
                     if (lines.isNotEmpty()) {
                         await("Latest reply missing after keyboard resize") { find { it.text?.toString()?.trim() == lines.last().text } != null }
                         val reply = bounds { it.text?.toString()?.trim() == lines.last().text }
-                        assertTrue("Latest reply must remain in the message viewport", reply.top >= headerAfter.bottom && reply.bottom <= composer.top)
+                        assertTrue("Reply $reply must fit between header $headerAfter and composer $composer (orientation $orientation)",
+                            reply.top >= headerAfter.bottom && reply.bottom <= composer.top)
                     }
                     shell("input keyevent 4")
                     await("Software keyboard did not close") { imeHeight(scenario) == 0 }

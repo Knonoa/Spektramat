@@ -65,6 +65,7 @@ struct DateImprintParams {
     bool data_in_frame = true;
     double leaks = 0.0;
     double glow = 0.0;
+    double opacity = 1.0;
 };
 
 struct OverscanLayout {

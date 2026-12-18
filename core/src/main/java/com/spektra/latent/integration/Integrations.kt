@@ -50,6 +50,12 @@ internal class Integrations(internal val app: LatentApp, val ready: Startup.Read
             visibility.value = value
             if (!value) approval.value?.takeUnless { it.retainInBackground }?.answer?.complete(ConfirmDecision.DENIED)
         }
+    var windows: FilinWindows? = null
+    var newsroom: NewsroomSession? = null
+    var openNewsroom: ((Long?) -> Unit)? = null
+    var pageDetails: (() -> JSONObject)? = null
+    var browse: ((String, Long?, com.spektra.latent.data.PhotoFilter) -> Unit)? = null
+    var editPanel: ((String) -> Unit)? = null
     var showEditor: ((JSONObject?) -> JSONObject)? = null
     var openPage: ((String) -> Unit)? = null
     var goBack: (() -> Boolean)? = null
@@ -108,13 +114,44 @@ internal class Integrations(internal val app: LatentApp, val ready: Startup.Read
         turn.status(FilinPhase.RunningTool, tr(R.string.ui_1020, (title)))
     }
 
+    /** Describe the same target and values that will be checked again after consent. */
+    private suspend fun approvalSummary(name: String, args: JSONObject): String {
+        fun photo(id: Long) = ready.library.frame(id)?.let { "${it.name} (#$id)" } ?: "#$id"
+        return when (name) {
+            "app__act" -> buildList {
+                windows?.top?.sheet?.title?.let { add(it) }
+                add(tr(R.string.filin_confirm_control, args.optString("label")))
+                if (args.has("value")) add(tr(R.string.filin_confirm_value, args.optString("value")))
+                windows?.top?.selection?.ids?.takeIf { it.isNotEmpty() }?.let {
+                    add(tr(R.string.filin_confirm_photos, it.size))
+                }
+            }.joinToString("\n")
+            "studio__sync_apply" -> buildList {
+                add(tr(R.string.flow_source, photo(args.optLong("source"))))
+                args.optJSONArray("ids")?.let { ids ->
+                    add(tr(R.string.filin_confirm_targets, ids.length()))
+                    for (i in 0 until minOf(5, ids.length())) add(photo(ids.optLong(i)))
+                    if (ids.length() > 5) add("…")
+                }
+            }.joinToString("\n")
+            "studio__restore_version", "studio__delete_version" -> {
+                val id = args.optLong("id")
+                val version = args.optLong("version")
+                val label = ready.library.versions(id).find { it.id == version }?.name.orEmpty()
+                tr(R.string.filin_confirm_version, photo(id)) + "\n$label (#$version)"
+            }
+            "newsroom__share" -> newsroom?.state?.invoke()?.optJSONObject("content")?.optString("headline").orEmpty()
+            else -> args.toString().take(450)
+        }
+    }
+
     /** The say a person has in what an agent does; it is the same for the engine inside and for a client outside. */
     private val gate = CallGate { served, call ->
         val turn = currentCoroutineContext()[FilinTurn]
         if (turn != null && (requiresAppOnScreen(served.name) ||
                 (served.name in printStartingTools && !app.printBackground.running))) awaitVisible(turn, served.tool.title)
         if (served.tool.destructive || (call.caller == Caller.OUTSIDE && !served.tool.readOnly)) {
-            val summary = call.arguments.toString().take(450)
+            val summary = withContext(Dispatchers.Main.immediate) { approvalSummary(served.name, call.arguments) }
             val outcome = confirm(ConfirmRequest(served.tool.title,
                 (if (call.caller == Caller.OUTSIDE) tr(R.string.ui_1088) else tr(R.string.ui_1089)) + "\n" + summary))
             if (outcome == ConfirmDecision.DENIED) tr(R.string.ui_1090) else null
@@ -314,13 +351,13 @@ private fun validate(schema: JSONObject, value: Any?, path: String) {
 }
 
 internal const val PREVIEW_TOOL = "library__preview"
-internal val VISUAL_TOOLS = setOf(PREVIEW_TOOL, "library__queue_preview")
+internal val VISUAL_TOOLS = setOf(PREVIEW_TOOL, "library__queue_preview", "newsroom__preview", "app__proof")
 
 // Tools that touch activity callbacks, an open viewfinder, or a system panel.
 private val printStartingTools = setOf("prints__export", "prints__retry")
-private val screenTools = setOf("app__open", "app__back", "library__open_photo", "library__remove_from_bench",
+private val screenTools = setOf("app__controls", "app__proof", "app__act", "app__open", "app__back", "library__open_photo", "library__remove_from_bench",
     "library__pick_photos", "darkroom__add_exposure_layers", "darkroom__display", "darkroom__configure_display",
     "darkroom__history", "prints__share", "updates__show_install")
-private fun requiresAppOnScreen(name: String) = name in screenTools ||
+private fun requiresAppOnScreen(name: String) = name in screenTools || name == "app__select_photos" || name.startsWith("studio__") || name.startsWith("newsroom__") ||
     (name.startsWith("camera__") && name != "camera__status") ||
     (name.startsWith("table__") && name != "table__state")

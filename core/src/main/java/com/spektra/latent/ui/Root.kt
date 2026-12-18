@@ -19,6 +19,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,6 +31,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,7 +42,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.spektra.latent.LatentApp
 import com.spektra.latent.Startup
 import com.spektra.latent.data.BenchStore
+import com.spektra.latent.data.BenchPosition
+import com.spektra.latent.data.benchFrames
 import com.spektra.latent.data.Library
+import com.spektra.latent.data.PhotoFilter
+import com.spektra.latent.data.Pick
+import com.spektra.latent.ui.newsroom.NewsroomDialog
 import com.spektra.latent.engine.FilmEngine
 import com.spektra.latent.model.FilmStrip
 import com.spektra.latent.model.StripFrame
@@ -147,8 +154,14 @@ private fun Places(app: LatentApp, s: Startup.Ready, incoming: List<Uri>, onInco
     val benchStore = remember { BenchStore(prefs) }
     val removedFromBench by benchStore.removed.collectAsStateWithLifecycle()
     val rolls by s.library.rolls.collectAsStateWithLifecycle()
-    val frames = remember(rolls) { rolls.flatMap { it.frames }.sortedByDescending { it.taken } }
-    val benchFrames = remember(frames, removedFromBench) { frames.filterNot { it.id in removedFromBench } }
+    val frameCount = rolls.sumOf { it.frames.size }
+    // Browsing project B must not disturb the edit cursor in A until B is opened.
+    var position by remember { mutableStateOf(benchStore.resume()) }
+    val workProject = rolls.firstOrNull { it.id == position.projectId }
+    val benchFrames = remember(rolls, position.projectId, removedFromBench) {
+        benchFrames(rolls, position.projectId, removedFromBench)
+    }
+    val bench = position.select(benchFrames)
 
     var screen by remember {
         mutableStateOf<Screen>(when (LaunchPage.saved(app)) {
@@ -157,17 +170,23 @@ private fun Places(app: LatentApp, s: Startup.Ready, incoming: List<Uri>, onInco
             LaunchPage.Workbench -> Screen.Library
         })
     }
-    var tab by remember { mutableIntStateOf(0) }
-    var project by remember { mutableStateOf<Long?>(null) }
-    // the photograph on the workbench: the one last worked on, or else the newest
-    var benchId by remember { mutableStateOf(prefs.getLong("frame", -1L)) }
-    val bench = benchFrames.firstOrNull { it.id == benchId } ?: benchFrames.firstOrNull()
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var project by rememberSaveable { mutableStateOf(position.projectId) }
+    // Keep the current contact sheet across the workbench, print queue and light table.
+    var projectFilter by rememberSaveable(project) { mutableStateOf(PhotoFilter.All) }
+    var pendingFilter by remember { mutableStateOf<Pair<Long?, PhotoFilter>?>(null) }
+    LaunchedEffect(pendingFilter, project) {
+        pendingFilter?.let { (id, next) -> if (project == id) projectFilter = next }
+        pendingFilter = null
+    }
+    val projectGrid = rememberSaveable(project, saver = LazyGridState.Saver) { LazyGridState() }
     // a photograph that has just been put there develops into view
     var arrived by remember { mutableStateOf<Long?>(null) }
     // where the photograph on the bench was picked up, when that was not the lab: leaving goes back there
     var cameFrom by remember { mutableStateOf<Screen?>(null) }
 
     var stripSetup by remember { mutableStateOf<FilmStrip?>(null) }
+    var continuePicking by rememberSaveable { mutableStateOf<List<Long>?>(null) }
     var setupFrom by remember { mutableStateOf<Screen>(Screen.Table) }
     var strip by remember { mutableStateOf<FilmStrip?>(null) }
     val tableState = rememberSaveableStateHolder()
@@ -175,10 +194,23 @@ private fun Places(app: LatentApp, s: Startup.Ready, incoming: List<Uri>, onInco
     var initialNegative by remember { mutableStateOf(false) }
     val rollState = remember(stripSession) { RollViewState().apply { negative = initialNegative } }
     var stripFrom by remember { mutableStateOf<Screen>(Screen.Library) }
-    var stripQueue by remember { mutableStateOf(false) }
+    var queueFrom by remember { mutableStateOf<Screen>(Screen.Library) }
+    fun openQueue() {
+        if (screen == Screen.PrintQueue) return
+        queueFrom = screen
+        screen = Screen.PrintQueue
+    }
     fun prepareStrip(ids: List<Long>, name: String, from: Screen) {
         val selected = ids.distinct().filter { s.library.frame(it) != null }
-        if (selected.size !in 2..FilmStrip.MAX_FRAMES) return
+        if (selected.size != ids.distinct().size || selected.size !in 2..FilmStrip.MAX_FRAMES) {
+            integrations.toast(if (selected.size != ids.distinct().size) tr(R.string.workflow_verify_targets)
+                else tr(R.string.workflow_strip_pick, FilmStrip.MAX_FRAMES), null)
+            if (from == Screen.Table) {
+                screen = Screen.Table
+                continuePicking = selected
+            }
+            return
+        }
         setupFrom = from
         stripSetup = FilmStrip(name.take(40).ifBlank { tr(R.string.ui_0252) }, selected.map(::StripFrame),
             mode = StripMode.Sleeve, perRow = minOf(3, selected.size), profile = StripProfile.Full135)
@@ -188,37 +220,65 @@ private fun Places(app: LatentApp, s: Startup.Ready, incoming: List<Uri>, onInco
         screen = stripFrom
     }
 
-    // A project can disappear while another page is open. Persist the same
-    // surviving photograph the bench displays, and leave a removed project.
-    LaunchedEffect(rolls, removedFromBench) {
+    fun selectPosition(next: BenchPosition) {
+        if (position != next) {
+            position = next
+            benchStore.activate(next)
+        }
+        arrived = null
+        cameFrom = null
+    }
+
+    // Reconcile moves, removals and restores against one published catalogue.
+    // Never overwrite a just-selected cursor with an older lifecycle snapshot.
+    val cursor = position
+    val catalogue = rolls
+    val hidden = removedFromBench
+    LaunchedEffect(catalogue, hidden, cursor, project) {
+        if (position != cursor || s.library.rolls.value != catalogue || benchStore.removed.value != hidden) return@LaunchedEffect
         if (project != null && rolls.none { it.id == project }) project = null
-        val active = bench?.id ?: -1L
-        if (benchId != active) {
-            benchId = active
-            prefs.edit().putLong("frame", active).apply()
-            arrived = null
-            cameFrom = null
+        if (position.projectId != null && workProject == null) {
+            if (tab == 0) tab = 1
+            selectPosition(benchStore.resume(null))
+        } else if (position.frameId != bench?.id) {
+            selectPosition(position.copy(frameId = bench?.id))
         }
     }
 
-    fun toBench(id: Long, from: Screen? = null, fresh: Boolean = false) {
-        if (s.library.frame(id) == null) return
+    fun switchBench(id: Long?) {
+        if (id != null && s.library.rolls.value.none { it.id == id }) return
+        selectPosition(benchStore.resume(id))
+        project = id
+        tab = 0
+    }
+
+    fun toBench(id: Long, from: Screen? = null, fresh: Boolean = false, projectId: Long? = null) {
+        val frame = s.library.frame(id) ?: return
+        if (projectId != null && frame.rollId != projectId) return
         benchStore.restore(id)
-        benchId = id
-        prefs.edit().putLong("frame", id).apply()
+        selectPosition(BenchPosition(projectId, id))
         if (fresh) arrived = id
         cameFrom = from
+        project = projectId
         tab = 0
         screen = Screen.Library
     }
 
     fun removeFromBench(id: Long) {
         val next = benchStore.remove(id, benchFrames.map { it.id })
-        if (bench?.id == id) {
-            benchId = next ?: -1L
-            prefs.edit().putLong("frame", benchId).apply()
-            arrived = null
-            cameFrom = null
+        if (bench?.id == id) selectPosition(position.copy(frameId = next))
+    }
+
+    fun changeTab(next: Int) {
+        if (next == tab) return
+        cameFrom = null
+        if (next == 0 && project != null) {
+            switchBench(project)
+        } else {
+            // The gallery shows this destination explicitly, including when
+            // reached from a project that is not yet open on the bench.
+            if (tab == 0) project = position.projectId
+            tab = next
         }
     }
 
@@ -232,22 +292,30 @@ private fun Places(app: LatentApp, s: Startup.Ready, incoming: List<Uri>, onInco
     }
 
     fun back(): Boolean {
-        if (screen == Screen.Library && cameFrom == null) return false
+        if (screen == Screen.PrintQueue) {
+            screen = queueFrom
+            queueFrom = Screen.Library
+            return true
+        }
+        if (screen == Screen.Library && cameFrom == null) {
+            if (tab != 0 || workProject == null) return false
+            changeTab(1)
+            return true
+        }
         val back = cameFrom
         cameFrom = null
         screen = when {
             screen == Screen.Table && strip != null -> { strip = null; stripFrom }
-            screen == Screen.PrintQueue && stripQueue -> { stripQueue = false; Screen.Table }
             screen == Screen.Library && back != null -> back
             else -> Screen.Library
         }
         return true
     }
 
-    BackHandler(enabled = screen != Screen.Library || cameFrom != null) { back() }
+    BackHandler(enabled = screen != Screen.Library || cameFrom != null || (tab == 0 && workProject != null)) { back() }
     fun openPage(next: Screen) {
         cameFrom = null
-        stripQueue = false
+        queueFrom = Screen.Library
         stripSetup = null
         if (next != Screen.Table) strip = null
         screen = next
@@ -257,7 +325,7 @@ private fun Places(app: LatentApp, s: Startup.Ready, incoming: List<Uri>, onInco
             val tableImport = launchers.value
             app.scope.launch {
                 val added = s.library.import(uris).added
-                if (tableImport && added.size >= 2) prepareStrip(added, tr(R.string.ui_0253), Screen.Table)
+                if (tableImport && added.isNotEmpty()) prepareStrip(added, tr(R.string.ui_0253), Screen.Table)
                 else added.firstOrNull()?.let { toBench(it, fresh = true) }
             }
         }
@@ -286,8 +354,18 @@ private fun Places(app: LatentApp, s: Startup.Ready, incoming: List<Uri>, onInco
         integrations.pickLayers = { id -> layerFrame = id; layerPicker.launch("image/*") }
         integrations.place.value = screen.id()
         integrations.openPage = { openPage(screenFor(it)); integrations.place.value = it }
-        integrations.goBack = { back().also { integrations.place.value = screen.id() } }
-        integrations.workbench = { toBench(it); integrations.place.value = screen.id() }
+        integrations.goBack = {
+            when {
+                integrations.windows?.configuring == true -> false
+                integrations.shell?.navOpen == true -> { integrations.shell?.closeNav(); true }
+                integrations.windows?.top?.dismiss() == true -> true
+                else -> back().also { integrations.place.value = screen.id() }
+            }
+        }
+        integrations.workbench = { id ->
+            toBench(id, projectId = position.projectId?.takeIf { it == s.library.frame(id)?.rollId })
+            integrations.place.value = screen.id()
+        }
         integrations.removeBench = ::removeFromBench
         integrations.benchPhotos = { benchFrames.map { it.id } }
         integrations.currentPhoto = { bench?.id }
@@ -300,7 +378,7 @@ private fun Places(app: LatentApp, s: Startup.Ready, incoming: List<Uri>, onInco
         }
         integrations.viewRoll = { next, negative ->
             stripFrom = if (screen == Screen.Table && strip != null) stripFrom else screen
-            stripQueue = false
+            queueFrom = Screen.Library
             stripSetup = null
             strip = next
             initialNegative = negative
@@ -313,6 +391,7 @@ private fun Places(app: LatentApp, s: Startup.Ready, incoming: List<Uri>, onInco
     DisposableEffect(integrations) {
         onDispose {
             integrations.place.value = null; integrations.openPage = null; integrations.goBack = null
+            integrations.openNewsroom = null; integrations.pageDetails = null; integrations.browse = null
             integrations.workbench = null; integrations.removeBench = null; integrations.activeRoll = null; integrations.rollNegative = null
             integrations.benchPhotos = null; integrations.currentPhoto = null
             integrations.closeRoll = null; integrations.viewRoll = null; integrations.changeRoll = null
@@ -330,7 +409,7 @@ private fun Places(app: LatentApp, s: Startup.Ready, incoming: List<Uri>, onInco
     val known = listOf(
         Place(Screen.Monitor, Glyph.Monitor, tr(R.string.ui_0597), s.monitor.model.takeIf { s.monitor.connected && it.isNotEmpty() }),
         Place(Screen.Camera, Glyph.Camera, tr(R.string.ui_0293), cameraFilm.ifEmpty { null }),
-        Place(Screen.Library, Glyph.Lab, tr(R.string.ui_0807), if (frames.isEmpty()) null else tr(R.string.ui_0526, (frames.size))),
+        Place(Screen.Library, Glyph.Lab, tr(R.string.ui_0807), if (frameCount == 0) null else tr(R.string.ui_0526, frameCount)),
         Place(Screen.Table, Glyph.Table, tr(R.string.ui_0700), if (onTable == 0) null else tr(R.string.ui_0526, (onTable))),
         Place(Screen.PrintQueue, Glyph.File, tr(R.string.ui_0222), s.prints.jobs.count { it.active }.takeIf { it > 0 }?.let { tr(R.string.ui_0808, (it)) }),
         Place(Screen.Settings, Glyph.Settings, tr(R.string.ui_0658)),
@@ -338,11 +417,49 @@ private fun Places(app: LatentApp, s: Startup.Ready, incoming: List<Uri>, onInco
     )
 
     val places = pages.map { page -> known.firstOrNull { it.screen.id() == page.id } ?: Place(Screen.Extension(page.id), if (page.id == "xiaofei") Glyph.Chat else Glyph.Lab, if (page.id == "xiaofei") tr(R.string.ui_0014) else page.title) }
+    var showNews by rememberSaveable { mutableStateOf(false) }
+    var newsPhotoId by rememberSaveable { mutableStateOf<Long?>(null) }
+    fun openNews(id: Long?) {
+        integrations.shell?.closeNav()
+        newsPhotoId = id
+        showNews = true
+    }
+    SideEffect {
+        integrations.openNewsroom = ::openNews
+        integrations.browse = { section, id, selectedFilter ->
+            check(id == null || s.library.rolls.value.any { it.id == id }) { tr(R.string.flow_stale) }
+            openPage(Screen.Library)
+            when (section) {
+                "workbench" -> switchBench(id)
+                "album" -> { tab = 2; project = id }
+                else -> { tab = 1; project = id; pendingFilter = id to selectedFilter }
+            }
+        }
+        integrations.pageDetails = {
+            com.spektra.latent.integration.obj(
+                "tab" to if (screen == Screen.Library) listOf("workbench","projects","album").getOrNull(tab) else null,
+                "project" to if (tab == 0) workProject?.id else project, "filter" to projectFilter.name,
+                "workbench_photo" to bench?.id, "strip" to (strip != null))
+        }
+    }
+    val windows = remember(integrations) { com.spektra.latent.integration.FilinWindows(integrations) }
+    val companion = plugins.firstOrNull { it.plugin.info.id == "companion" && it.bundled }
+    val foreground: @Composable () -> Unit = {
+        companion?.overlays?.forEach { it.content() }
+        ApprovalDialog(integrations)
+    }
+    SideEffect { windows.foreground = foreground }
+    DisposableEffect(windows) {
+        integrations.windows = windows
+        onDispose { if (integrations.windows === windows) integrations.windows = null }
+    }
+    CompositionLocalProvider(com.spektra.latent.integration.LocalFilinWindows provides windows) {
     AppShell(
         places = places,
         current = screen,
         live = pages.firstOrNull { it.id == screen.id() }?.live == true,
         onPlace = ::openPage,
+        onNews = { openNews(null) },
         onSplash = onSplash,
     ) {
         AnimatedContent(
@@ -362,14 +479,22 @@ private fun Places(app: LatentApp, s: Startup.Ready, incoming: List<Uri>, onInco
                     monitor = s.monitor,
                     frames = benchFrames,
                     tab = tab,
-                    onTab = { cameFrom = null; project = null; tab = it },
+                    onTab = ::changeTab,
+                    rolls = rolls,
+                    workProject = workProject,
+                    onSwitchProject = ::switchBench,
+                    onRestoreProject = benchStore::restoreProject,
                     bench = bench,
                     fresh = arrived != null && arrived == bench?.id,
                     onArrived = { arrived = null },
-                    onBench = { id, fresh -> toBench(id, fresh = fresh) },
+                    onBench = { id, fresh, scope -> toBench(id, fresh = fresh, projectId = scope) },
                     onRemoveBench = ::removeFromBench,
                     project = project,
                     onProject = { project = it },
+                    grid = projectGrid,
+                    filter = projectFilter,
+                    onFilter = { projectFilter = it },
+                    onQueue = ::openQueue,
                     onStrip = { ids, name -> prepareStrip(ids, name, Screen.Library) },
                 )
                 Screen.Monitor -> MonitorScreen(
@@ -386,6 +511,7 @@ private fun Places(app: LatentApp, s: Startup.Ready, incoming: List<Uri>, onInco
                         recipes = s.recipes,
                         onOpen = { toBench(it, from = Screen.Table) },
                         onStrip = { ids -> prepareStrip(ids, tr(R.string.ui_0253), Screen.Table) },
+                        continuePicking = continuePicking, onPickedUp = { continuePicking = null },
                         strip = strip,
                         stripSession = stripSession,
                         rollState = rollState,
@@ -394,8 +520,7 @@ private fun Places(app: LatentApp, s: Startup.Ready, incoming: List<Uri>, onInco
                         onStripExport = { format ->
                             strip?.let { draft ->
                                 if (s.prints.orderStrip(draft, format) != null) {
-                                    stripQueue = true
-                                    screen = Screen.PrintQueue
+                                    openQueue()
                                 } else overlays?.toast(tr(R.string.ui_0810), tr(R.string.ui_0811))
                             }
                         },
@@ -407,7 +532,7 @@ private fun Places(app: LatentApp, s: Startup.Ready, incoming: List<Uri>, onInco
                     recipes = s.recipes,
                     onOpen = { toBench(it, from = Screen.Camera) },
                 )
-                Screen.PrintQueue -> PrintQueueScreen(s.prints)
+                Screen.PrintQueue -> PrintQueueScreen(s.prints, rolls) { back() }
                 Screen.Settings -> {
                     val agentEnabled by app.dsh.enabled.collectAsStateWithLifecycle()
                     SettingsScreen(s.monitor, agentEnabled, app.dsh.bundled, { integrations.setAgentEnabled(true) }) {
@@ -418,8 +543,13 @@ private fun Places(app: LatentApp, s: Startup.Ready, incoming: List<Uri>, onInco
                 is Screen.Extension -> Unit
             }
             }
+            // Outgoing pages can still be composed during the transition. Their controls
+            // and the assistant's own chat must not respond to assistant actions.
             CompositionLocalProvider(LocalBuiltInPage provides builtIn) {
-                pages.firstOrNull { it.id == current.id() }?.content?.invoke()
+                com.spektra.latent.integration.FilinPage(current == screen && current.id() != "xiaofei",
+                    current, tab, project, bench?.id, workProject?.id, stripSession, strip != null) {
+                    pages.firstOrNull { it.id == current.id() }?.content?.invoke()
+                }
             }
         }
         val overlays = LocalOverlays.current
@@ -428,26 +558,44 @@ private fun Places(app: LatentApp, s: Startup.Ready, incoming: List<Uri>, onInco
             integrations.shell = shell
             integrations.notify = { title, detail -> overlays?.toast(title, detail.orEmpty()) }
         }
-        plugins.flatMap { it.overlays }.sortedWith(compareBy({ it.layer }, { it.order })).forEach { it.content() }
-        ApprovalDialog(integrations)
+        plugins.filterNot { it === companion }.flatMap { it.overlays }.sortedWith(compareBy({ it.layer }, { it.order })).forEach { it.content() }
+        if (showNews) {
+            val initial = remember {
+                val browsing = screen == Screen.Library && tab == 1
+                val frames = rolls.firstOrNull { it.id == project }?.frames.orEmpty()
+                val current = if (browsing) frames.firstOrNull { it.pick == Pick.Reject } ?: frames.firstOrNull() else bench
+                newsPhotoId?.let(s.library::frame) ?: current ?: bench ?: rolls.firstNotNullOfOrNull { it.frames.firstOrNull() }
+            }
+            NewsroomDialog(initial, s.library) { showNews = false }
+        }
         val setup = stripSetup
-        StripSetupSheet(setup, onDismiss = { stripSetup = null }, onChange = { stripSetup = it }) {
+        fun cancelSetup() {
+            if (setupFrom == Screen.Table) continuePicking = stripSetup?.frames?.map { it.id }
+            stripSetup = null
+        }
+        StripSetupSheet(setup, onDismiss = ::cancelSetup, onChange = { stripSetup = it }) {
             val draft = stripSetup ?: return@StripSetupSheet
             val selected = draft.frames.filter { s.library.frame(it.id) != null }
-            if (selected.size >= 2) {
+            if (selected.size in 2..FilmStrip.MAX_FRAMES && selected.size == draft.frames.size) {
                 stripFrom = setupFrom
-                stripQueue = false
+                queueFrom = Screen.Library
                 strip = draft.copy(frames = selected, perRow = minOf(draft.perRow, selected.size))
                 initialNegative = false
                 stripSession++
                 stripSetup = null
                 screen = Screen.Table
-            } else stripSetup = null
+            } else {
+                cancelSetup()
+                overlays?.toast(tr(R.string.workflow_verify_targets))
+            }
         }
         ImportNotices(s.library)
         UpdateReminder(app.updates) { screen = Screen.Updates }
-        // over every page: the small sign that a print is under way somewhere else than on the bench
-        if (screen != Screen.PrintQueue) PrintOverlay(s.prints, bench?.id?.takeIf { screen == Screen.Library && tab == 0 })
+        // Project grids dock the indicator above their own selection bar, clear of the header.
+        if (screen != Screen.PrintQueue && !(screen == Screen.Library && tab == 1)) {
+            PrintOverlay(s.prints, bench?.id?.takeIf { screen == Screen.Library && tab == 0 }, onQueue = ::openQueue)
+        }
+    }
     }
 }
 

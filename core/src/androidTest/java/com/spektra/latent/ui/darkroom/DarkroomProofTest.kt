@@ -12,6 +12,7 @@ import com.spektra.latent.Startup
 import com.spektra.latent.data.Decoder
 import com.spektra.latent.data.Frame
 import com.spektra.latent.engine.FilmEngine
+import com.spektra.latent.engine.LutTexture
 import com.spektra.latent.model.Controls
 import com.spektra.latent.model.Look
 import kotlinx.coroutines.CoroutineScope
@@ -61,9 +62,47 @@ class DarkroomProofTest {
             fail("The latest exposure request never published a proof")
         }
         try {
-            onMain { state = DarkroomState(app, startup.library, frame, scope); stateCreated = true }
-            waitForProof()
+            onMain {
+                state = DarkroomState(app, startup.library, frame, scope)
+                stateCreated = true
+                state.previewActivity(pickingStocks = true, exporting = false)
+            }
+            waitForProof() // The stock page must settle without tapping or leaving it.
             val exposure = Controls.scene.first { it.id == "exposure" }
+            onMain {
+                state.previewActivity(pickingStocks = true, exporting = true)
+                state.syncPersisted(look.copy(exposure = -.75f))
+                state.requestExact()
+            }
+            waitForProof(exact = false)
+            onMain {
+                assertFalse(state.exactRunning || state.exact)
+                assertFalse(state.canUndo)
+                state.previewActivity(pickingStocks = true, exporting = false)
+                state.requestExact()
+                state.requestExact()
+                assertTrue("A tap bypasses the automatic delay", state.exactRunning)
+            }
+            waitForProof() // A persisted edit must not be stranded on its draft.
+
+            // Keep sending changes faster than the former 16 ms debounce. Count
+            // actual publications before commit, not the number of events sent.
+            var seen = 0
+            var last: Bitmap? = null
+            val start = SystemClock.uptimeMillis()
+            var tick = 0
+            while (SystemClock.uptimeMillis() - start < 1200L) {
+                onMain {
+                    val image = state.proof!!.asAndroidBitmap()
+                    if (last != null && last !== image) seen++
+                    last = image
+                    state.change(exposure.set(state.look, .1f + .025f * (tick++ % 80)))
+                }
+                SystemClock.sleep(5)
+            }
+            android.util.Log.i("latent-proof-test", "continuous drag: $tick changes, $seen live frames before commit")
+            assertTrue("A continuous drag must publish intermediate frames: $seen for $tick changes", seen >= 2)
+            onMain { state.commit() }
             for (ev in listOf(-2f, 2f, -.5f, 1f, -1f, 2.5f, .75f)) {
                 onMain { state.change(exposure.set(state.look, ev)); state.commit() }
                 SystemClock.sleep(3)
@@ -155,6 +194,73 @@ class DarkroomProofTest {
             }
         } finally {
             if (stateCreated) onMain { state.dispose() }
+            scope.cancel()
+            file.delete()
+        }
+    }
+
+    @Test fun lutTextureRendersDuringDragAndComparesWithoutEditing() {
+        val app = ApplicationProvider.getApplicationContext<LatentApp>()
+        val startup = runBlocking { withTimeout(120_000) { app.startup.first { it is Startup.Ready } as Startup.Ready } }
+        val file = File(app.cacheDir, "texture-proof-${System.nanoTime()}.png")
+        val input = Bitmap.createBitmap(240, 160, Bitmap.Config.ARGB_8888)
+        for (y in 0 until input.height) for (x in 0 until input.width) {
+            input.setPixel(x, y, if (x in 91..124) Color.WHITE else Color.rgb(x, y, 96))
+        }
+        file.outputStream().use { assertTrue(input.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        input.recycle()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val initial = Look(film = FilmEngine.catalog.luts.first { !it.custom }.id, lutIntensity = 72f, exposure = .25f,
+            lutTexture = LutTexture(enabled = true))
+        val frame = Frame(-912349L, -1L, 1, file, "texture", false, 240, 160,
+            0L, "", "", 0, 0.0, 0.0, 0.0, 0f, initial, file, 1)
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        fun onMain(action: () -> Unit) = instrumentation.runOnMainSync(action)
+        lateinit var state: DarkroomState
+        fun proof(exact: Boolean): Bitmap {
+            val deadline = SystemClock.uptimeMillis() + 30_000
+            while (SystemClock.uptimeMillis() < deadline) {
+                var bitmap: Bitmap? = null
+                onMain {
+                    assertNull(state.failure)
+                    if (state.ready && !state.proofing && state.exact == exact) bitmap = state.proof?.asAndroidBitmap()
+                }
+                bitmap?.let { return it }
+                SystemClock.sleep(25)
+            }
+            error("No LUT proof (exact=$exact)")
+        }
+        onMain { state = DarkroomState(app, startup.library, frame, scope) }
+        try {
+            val first = proof(true)
+            val textured = initial.copy(lutTexture = LutTexture(true, 172f, 160f, 61f))
+            onMain { state.change(textured) }
+            val live = proof(false)
+            assertFalse(first.sameAs(live))
+            onMain { state.commit() }
+            val settled = proof(true)
+            val comparison = runBlocking { state.pureLutProof(textured) }!!.asAndroidBitmap()
+            assertFalse(settled.sameAs(comparison))
+            Decoder.decode(file, DarkroomState.PREVIEW_EDGE, initial.lensShading, initial.aspect).use { source ->
+                fun checkPlate(l: Look, actual: Bitmap) {
+                    val expected = FilmEngine.develop(source, l.photoGrade(), l.photoOrder(frame.id * 7919L + 1L),
+                        l.finish(), l.finishTable(), lane = FilmEngine.THUMB)
+                    try { assertTrue("Wrong texture or seed: ${l.lutTexture}", expected.sameAs(actual)) }
+                    finally { expected.recycle() }
+                }
+                checkPlate(textured, live)
+                checkPlate(textured, settled)
+                checkPlate(textured.copy(lutTexture = LutTexture(true, 0f, 0f, 0f)), comparison)
+            }
+            onMain {
+                assertEquals(textured, state.look)
+                assertTrue(state.canUndo)
+                state.undo()
+            }
+            assertTrue(first.sameAs(proof(true)))
+            onMain { assertFalse(state.canUndo) }
+        } finally {
+            onMain { state.dispose() }
             scope.cancel()
             file.delete()
         }

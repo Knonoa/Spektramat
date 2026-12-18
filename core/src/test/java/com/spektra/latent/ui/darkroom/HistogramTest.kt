@@ -27,4 +27,27 @@ class HistogramTest {
         assertEquals(0f,d.high,0f)
         assertEquals(0,d.bins[0].sum())
     }
+    @Test fun bothDateAndDataImprintsAreExcludedFromTheDenominator() {
+        val bounds = floatArrayOf(0f, 0f, .25f, 1f, .75f, 0f, 1f, 1f)
+        val pixels = intArrayOf(-1, 0, 0xff808080.toInt(), -1)
+        for (gate in listOf(full, floatArrayOf(0f, 0f, 1f, 1f), floatArrayOf())) {
+            val d = measureHistogram(pixels, 4, 1, gate, bounds)
+            assertEquals(2, d.bins[0].sum())
+            assertEquals(0f, d.high, 0f)
+            assertEquals(.5f, d.low, 0f)
+        }
+    }
+
+    @Test fun rotatedGateDoesNotCountTheCornersOfItsBoundingBox() {
+        val diamond = floatArrayOf(.5f, 0f, 1f, .5f, .5f, 1f, 0f, .5f)
+        val reversed = floatArrayOf(.5f, 0f, 0f, .5f, .5f, 1f, 1f, .5f)
+        val pixels = IntArray(9) { if (it % 2 == 0 && it != 4) -1 else 0xff808080.toInt() }
+        for (gate in listOf(diamond, reversed)) {
+            val d = measureHistogram(pixels, 3, 3, gate)
+            assertEquals(5, d.bins[0].sum())
+            assertEquals(0f, d.high, 0f)
+        }
+        val line = floatArrayOf(0f, 0f, .25f, .25f, .5f, .5f, 1f, 1f)
+        assertEquals(0, measureHistogram(pixels, 3, 3, line).bins[0].sum())
+    }
 }

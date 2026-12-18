@@ -1,0 +1,14 @@
+# Spektramat demo | sRGB to sRGB | red runs fastest
+# A lifted blue-black point, amber highlights and softened primaries.
+TITLE "Amber Slate"
+LUT_3D_SIZE 2
+DOMAIN_MIN 0 0 0
+DOMAIN_MAX 1 1 1
+0.050 0.080 0.135
+0.980 0.130 0.080
+0.120 0.920 0.125
+1.000 0.920 0.150
+0.090 0.110 0.910
+0.980 0.155 0.865
+0.085 0.930 0.920
+1.000 0.962 0.875

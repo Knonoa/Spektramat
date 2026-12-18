@@ -6,6 +6,9 @@
 #include "lt_preview.hpp"
 #include "lt_video.hpp"
 #include "lut_stock.hpp"
+#include "lut_texture_finish.hpp"
+#include <array>
+#include <limits>
 #include <cmath>
 #include <cstdio>
 #include <random>
@@ -108,7 +111,88 @@ int main() {
         spk::lut::sample(cube, outside, out);
         failures += out[0] != 0.f || out[2] != 1.f;
     }
+    {
+        // A real-world .cube advances red first, unlike the private asset baker.
+        const std::string header = "\xEF\xBB\xBF# test\r\nTITLE \"import\"\r\nLUT_3D_SIZE 2 # grid\r\n";
+        const std::string rows = "0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1 # end";
+        Cube cube;
+        auto load = [&](const std::string& s) {
+            return spk::lut::parse_cube(s, cube, error, spk::lut::CubeOrder::StandardRedFastest);
+        };
+        const float rgb[] = {.83f, .42f, .13f};
+        float out[3];
+        if (load(header + rows)) {
+            spk::lut::sample(cube, rgb, out);
+            for (int i = 0; i < 3; ++i) failures += std::abs(out[i] - rgb[i]) > 1e-6f;
+        } else ++failures;
+        if (load(header + "LUT_3D_INPUT_RANGE -1 1\n" + rows)) {
+            spk::lut::sample(cube, rgb, out);
+            for (int i = 0; i < 3; ++i) failures += std::abs(out[i] - (rgb[i]+1)*.5f) > 1e-6f;
+        } else ++failures;
+        for (const char* bad : {"LUT_1D_SIZE 2\n", "LUT_3D_SIZE 2\n", "LUT_3D_INPUT_RANGE 1 1\n",
+                                "DOMAIN_MIN 0 0\n", "DOMAIN_MAX 1 1 1 1\n", "unknown\n"})
+            failures += load(header + bad + rows);
+        for (const char* bad : {"0 0", "0 0 0 1", "0 0 +nan", "0 0 0bad", "1e37 0 0", "0.0.0 0"})
+            failures += load(header + bad + rows.substr(5));
+        failures += load("LUT_3D_SIZE 256\n");
+    }
     section("reader");
+
+    // Curves, Resolve shapers, integer 3DL and explicit I/O profiles.
+    {
+        Cube cube;
+        auto load = [&](const std::string& s) {
+            return spk::lut::parse_cube(s, cube, error, spk::lut::CubeOrder::StandardRedFastest);
+        };
+        const std::string id = "LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n";
+        const std::string curves = "LUT_1D_SIZE 3\nLUT_1D_INPUT_RANGE 0 2\n";
+        const std::string rows = "-1 0 1\n1 2 3\n3 4 5\n";
+        float in[3] = {.5f,.25f,.75f}, out[3];
+        if (load(curves + rows)) {
+            spk::lut::sample(cube, in, out);
+            failures += cube.size != 0 || out[0] != 0 || out[1] != .5f || out[2] != 2.5f;
+        } else ++failures;
+        if (load(curves + "LUT_3D_INPUT_RANGE -1 3\n" + id.substr(0,14) + rows + id.substr(14))) {
+            spk::lut::sample(cube, in, out);
+            failures += out[0] != .25f || out[1] != .375f || out[2] != .875f;
+        } else ++failures;
+        failures += load("LUT_1D_INPUT_RANGE 0 1\n" + id);
+        failures += load("LUT_1D_SIZE 65537\n0 0 0\n");
+        failures += load(curves + "LUT_1D_INPUT_RANGE 0 2\n" + rows);
+        failures += load(curves + "LUT_3D_SIZE 2\n" + rows);
+        failures += load("LUT_1D_SIZE 3\nDOMAIN_MIN 0 0 0\n" + id.substr(0,14) + rows + id.substr(14));
+        std::string integer;
+        for (int r=0;r<4;r++) for (int g=0;g<4;g++) for (int b=0;b<4;b++)
+            integer += std::to_string(1365*r)+" "+std::to_string(1365*g)+" "+std::to_string(1365*b)+"\n";
+        if (load("0 341 682 1023\n"+integer)) {
+            spk::lut::sample(cube, in, out);
+            failures += cube.size != 4 || cube.three_dl_bits != 12;
+            for (int c=0;c<3;c++) failures += std::abs(out[c]-in[c])>1e-6f;
+        } else ++failures;
+        failures += load("0 331 682 1023\n"+integer);
+        failures += load("0 341 682 1023\n"+integer+"0 0 0\n");
+        failures += load("0 341 682 1023\n"+integer.substr(6));
+        failures += load("0 341 682 1023\n"+integer.substr(0,integer.size()-1)+".1\n");
+        if (load(id)) {
+            // Linear Rec.709 primaries to each camera profile, independent Colour 0.4.7 targets.
+            const float patch[3] = {.8f,.12f,.21f};
+            const float target[4][3] = {{.53259143f,.42474696f,.44029325f}, {.53399556f,.41805176f,.43184895f},
+                                        {.52299144f,.41257917f,.42854082f}, {.51847123f,.39143414f,.41646027f}};
+            for (int i=0;i<4;i++) {
+                cube.input = i+4;
+                spk::lut::stock_point(cube,patch,kIdentity,1.f,out);
+                for (int c=0;c<3;c++) failures += std::abs(spk::lut::srgb_curve().encode(out[c])-target[i][c])>2e-6f;
+                spk::lut::stock_point(cube,patch,kIdentity,0.f,out);
+                for (int c=0;c<3;c++) failures += std::abs(out[c]-patch[c])>2e-6f;
+            }
+            for (int i=1;i<=3;i++) {
+                cube.input = cube.output = i;
+                spk::lut::stock_point(cube,patch,kIdentity,1.f,out);
+                for (int c=0;c<3;c++) failures += std::abs(out[c]-patch[c])>2e-6f;
+            }
+        } else ++failures;
+    }
+    section("external tables & profiles");
 
     // ---- the sidecar
     {
@@ -266,6 +350,93 @@ int main() {
     }
     section("grain");
 
+    // PrintOrder: old pointwise blocks must not inherit a previous photo's tail.
+    {
+        float look[20]{};
+        look[15] = 2; look[16] = 1; look[17] = 2; look[18] = .75f; look[19] = 1;
+        spk::LutTextureParams t;
+        failures += !spk::lut::decode_look(look, 20, t) || !t.enabled || t.grain != 2 || t.halation != .75f || t.paper != 1;
+        failures += !spk::lut::decode_look(look, 16, t) || t.enabled || t.grain || t.halation || t.paper;
+        for (int count : {15, 17, 18, 19, 21}) failures += spk::lut::decode_look(look, count, t);
+        look[16] = 0;
+        failures += !spk::lut::decode_look(look, 20, t) || t.enabled;
+        look[13] = std::numeric_limits<float>::infinity();
+        failures += spk::lut::decode_look(look, 16, t);
+        look[13] = 35;
+        for (int i = 15; i < 20; ++i) {
+            const float saved = look[i];
+            for (float bad : {-.01f, (i == 16 ? .5f : i == 19 ? 1.01f : 2.01f), std::numeric_limits<float>::quiet_NaN()}) {
+                look[i] = bad;
+                failures += spk::lut::decode_look(look, 20, t);
+            }
+            look[i] = saved;
+        }
+    }
+    section("LUT look 16/20");
+
+    {
+        constexpr int w = 65, h = 49, mid = (h / 2) * w + w / 2;
+        using Image = std::array<std::vector<float>, 3>;
+        Image grey;
+        for (auto& v : grey) v.assign(w * h, .35f);
+        Cube cube;
+        cube.grain = {.8f, 1.1f, .7f};
+        spk::RenderParams p;
+        p.seed = 17;
+        const auto render = [&](Image im) {
+            float* rgb[] = {im[0].data(), im[1].data(), im[2].data()};
+            failures += !spk::lut::apply_texture_finish(cube, p, rgb, w, h, p.film_format_mm, kNever);
+            return im;
+        };
+        Image legacy = grey;
+        float* rgb[] = {legacy[0].data(), legacy[1].data(), legacy[2].data()};
+        failures += !spk::lut::apply_grain(cube.grain, p.grain_amount, p.film_format_mm, w, p.seed, rgb, w, h, kNever);
+        failures += legacy == grey || render(grey) != legacy;
+        p.lut_texture = {false, 2, 2, 1};
+        failures += render(grey) != legacy;
+        p.lut_texture = {true, 0, 0, 0};
+        failures += render(grey) != grey;
+        p.lut_texture.grain = 1;
+        const auto grain = render(grey);
+        p.grain_active = false;
+        cube.grain = {};
+        failures += grain == grey || grain != render(grey) || grain[0] != grain[1] || grain[0] != grain[2];
+        ++p.seed;
+        failures += grain == render(grey);
+        // Full-strength grain on a coloured strip, including the blurred path.
+        Image strip;
+        for (int c = 0; c < 3; ++c) strip[c].assign(4096, .125f * (1 << c));
+        float* line[] = {strip[0].data(), strip[1].data(), strip[2].data()};
+        p.lut_texture.grain = 2;
+        failures += !spk::lut::apply_texture_finish(cube, p, line, 4096, 1, 35.f, kNever);
+        for (int x = 0; x < 4096; ++x)
+            failures += !(line[0][x] >= 0 && line[1][x] == 2 * line[0][x] && line[2][x] == 4 * line[0][x]);
+        p.lut_texture = {true, 0, 1, 0};
+        Image point;
+        for (auto& v : point) { v.assign(w * h, 0); v[mid] = 1; }
+        const auto halo = render(point);
+        const int n = mid - 1;
+        failures += !(halo[0][n] > halo[1][n] && halo[1][n] > halo[2][n] && halo[2][n] > 0);
+        failures += halo[0][0] != 0 || halo[0][mid] != 1 || render(grey) != grey;
+        for (auto& v : point) v.assign(w * h, .8f);
+        failures += render(point) != point;
+        cube.size = 2;
+        cube.rgb.assign(24, .35f);
+        failures += !spk::lut::neutral_output_grid(cube);
+        cube.rgb.back() = .37f;
+        failures += spk::lut::neutral_output_grid(cube);
+        cube.monochrome = true;
+        const auto mono = render(point);
+        failures += mono[0][n] <= 0 || mono[0] != mono[1] || mono[0] != mono[2];
+        p.lut_texture = {true, 0, 0, 1};
+        for (auto& v : grey) { v[0] = 0; v[1] = .15f; v[2] = .8f; v[3] = 1; }
+        const auto paper = render(grey);
+        failures += !(paper[0][1] > .15f && paper[0][2] < .8f) || paper[0][0] != 0 || paper[0][3] != 1;
+        failures += paper[0] != paper[1] || paper[0] != paper[2];
+        failures += spk::lut::apply_texture_finish(cube, p, rgb, w, h, 35.f, [] { return true; });
+    }
+    section("LUT photo texture");
+
     // ---- the library and the names
     {
         spk::lut::Library library;
@@ -307,9 +478,12 @@ int main() {
         }
         // the recording cube takes encoded sRGB in: a mid-grey code gives linear 0.214
         failures += std::fabs(video.rgb[middle] - spk::output_decode(8.f / 16, "sRGB")) > 1e-4f;
-        // the viewfinder's node 8 is scene-linear 0.0625 and the photo cube's is black
+        // The viewfinder's midpoint is scene-linear 0.0625. Photo v2 gives
+        // most samples to positive light, with a separate, exact black node.
         failures += std::fabs(preview.rgb[middle] - (std::exp2(12.f) - 1.f) / 65536.f) > 2e-5f;
-        failures += photo.rgb[middle] != 0.f;
+        const size_t photo_black = (((size_t)4 * 17 + 4) * 17 + 4) * 3;
+        failures += photo.rgb[photo_black] != 0.f;
+        failures += std::fabs(photo.rgb[middle] - lt::photo_preview_unshape(.5f)) > 1e-4f;
         // at no intensity the cube is the bare scene: each node its own code, decoded
         lt::VideoLut bare;
         failures += !lt::bake_video_cube_from_point(17, grade, [&](const float* in, float* out) {

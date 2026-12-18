@@ -102,7 +102,10 @@ void bake_film(const spk::FilmSetup& fs, const spk::RenderParams& p, FilmTables&
     // The engine reads its chromaticity table with a Mitchell filter; the GPU
     // reads this one bilinearly, so it is tabulated here through the engine's
     // own lookup at twice the resolution.
-    const int L = f.tc_size;
+    const auto& tc = fs.spectral.tc.empty() ? f.tc_lut : fs.spectral.tc;
+    const int L = fs.spectral.size;
+    if (L < 2 || tc.size() != (size_t)L * L * 3)
+        throw std::string("legacy GPU tables require a chromaticity LUT");
     const int T = 2 * L - 1;
     t.tc_n = T;
     t.tc.resize((size_t)T * T * 3);
@@ -110,7 +113,7 @@ void bake_film(const spk::FilmSetup& fs, const spk::RenderParams& p, FilmTables&
         for (int iy = y0; iy < y1; iy++) {
             for (int ix = 0; ix < T; ix++) {
                 double v[3];
-                spk::tc_lookup(f.tc_lut.data(), L, (double)ix / (T - 1), (double)iy / (T - 1), v);
+                spk::tc_lookup(tc.data(), L, (double)ix / (T - 1), (double)iy / (T - 1), v);
                 float* o = &t.tc[((size_t)iy * T + ix) * 3];
                 o[0] = (float)v[0];
                 o[1] = (float)v[1];
@@ -292,7 +295,7 @@ void neutral_shift(const std::string& film, const std::string& paper, float& y_s
     const spk::FilmProfile* f = ctx.data.film(film);
     if (!f || f->positive || !ctx.data.paper(paper)) return;
     float pack[3];
-    if (ctx.data.neutral_filter(paper, "TH-KG3", film, pack)) return;
+    if (ctx.data.neutral_filter(paper, "TH-KG3", f->stock, pack)) return;
 
     static std::mutex cache_mutex;
     static std::map<std::string, std::pair<float, float>> cache;

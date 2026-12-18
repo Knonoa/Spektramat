@@ -1,5 +1,6 @@
 package com.spektra.latent.ui.monitor
 
+import com.spektra.latent.integration.FilinControl
 import com.spektra.latent.i18n.tr
 import com.spektra.latent.R
 
@@ -36,7 +37,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -110,14 +110,13 @@ import com.spektra.latent.ui.darkroom.FilmPanel
 import com.spektra.latent.ui.darkroom.LookHost
 import com.spektra.latent.ui.glass
 import com.spektra.latent.ui.leftInset
-import com.spektra.latent.ui.library.NewProject
+import com.spektra.latent.ui.library.ProjectEditor
 import com.spektra.latent.ui.rightInset
 import com.spektra.latent.ui.shortName
 import com.spektra.latent.ui.softShadow
 import com.spektra.latent.ui.topInset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
@@ -131,14 +130,12 @@ import java.util.Locale
 @Composable
 fun MonitorScreen(monitor: Monitor, recipes: Recipes, onProject: (Long) -> Unit, onOpen: (Long) -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val overlays = LocalOverlays.current
     val projects by monitor.projects.collectAsStateWithLifecycle()
     val saved by recipes.all.collectAsStateWithLifecycle()
     var settings by remember { mutableStateOf(false) }
     var colour by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
 
     DisposableEffect(monitor) {
         monitor.watched = true
@@ -189,18 +186,9 @@ fun MonitorScreen(monitor: Monitor, recipes: Recipes, onProject: (Long) -> Unit,
             FilmPanel(host, monitor.recentShots.firstOrNull(), saved, onKeep = null, bleed = 20.dp)
         }
     }
-    NewProject(creating, { creating = false }, name, { name = it }) {
-        val label = name.trim()
-        scope.launch {
-            try {
-                monitor.createProject(label)
-                name = ""
-                creating = false
-                overlays?.toast(tr(R.string.ui_0544), label)
-            } catch (e: Exception) {
-                overlays?.toast(tr(R.string.ui_0596, (e.message)))
-            }
-        }
+    ProjectEditor(creating, { creating = false }) { label, notes, film ->
+        monitor.createProject(label, notes, film)
+        overlays?.toast(tr(R.string.ui_0544), label)
     }
 }
 
@@ -386,6 +374,9 @@ private fun Live(
             ) {
                 // ---- where the originals are going, and the ones that have arrived
                 Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FilinControl(tr(R.string.ui_0614, project?.name.orEmpty()), project != null, target = project?.id) {
+                        project?.let { onProject(it.id) }
+                    }
                     Row(
                         Modifier
                             .weight(1f, fill = false)
@@ -405,6 +396,7 @@ private fun Live(
                     }
                     LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.End), reverseLayout = false) {
                         items(monitor.recentShots, key = { it.id }) { shot ->
+                            FilinControl(tr(R.string.ui_0619, shot.name), target = shot.id) { reviewing = shot.id }
                             Box(
                                 Modifier.size(46.dp).border(2.dp, Ink.Paper)
                                     .clickable(remember { MutableInteractionSource() }, indication = null) { reviewing = shot.id }
@@ -428,6 +420,7 @@ private fun Live(
                 }
                 // ---- the film it is seen through, the release, the recorder
                 Row(Modifier.fillMaxWidth().glass(36.dp).height(104.dp).padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FilinControl(tr(R.string.ui_0594), state = if (monitor.filmOn) filmName(monitor) else tr(R.string.ui_0621)) { onColour() }
                     Column(
                         Modifier.weight(1f).clickable(remember { MutableInteractionSource() }, indication = null, onClick = onColour).padding(vertical = 8.dp, horizontal = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),

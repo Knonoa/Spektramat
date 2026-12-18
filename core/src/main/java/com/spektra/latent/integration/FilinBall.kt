@@ -31,6 +31,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -81,7 +83,6 @@ internal data class PetPlace(val corner: PetCorner, val x: Float, val y: Float) 
 
 /** The ball's width in dp: at least the 48 a finger needs, and room for the art to be shown in whole pixels. */
 internal const val BALL_DP = 58f
-internal val BALL = BALL_DP.dp
 
 /** Bottom right, above where the shutter is: where she stood before she could be moved. */
 internal val PET_HOME = PetPlace(PetCorner.BottomEnd, 13f, 96f)
@@ -103,8 +104,29 @@ internal class PetPlaceStore(context: Context) {
     }
 }
 
-/** What a drag in progress needs to know when it ends, kept current while it lasts. */
-private class Spot(val resting: Offset, val width: Float, val height: Float)
+/** The destination belongs to a specific slot, in pixels relative to its Android window. */
+internal data class PetDock(val owner: Any, val centre: Offset, val size: Float)
+
+/** Manual locations use the original area below the toolbar. A dock can also
+ * be in the toolbar. Convert the centre when dropping so the pet stays under
+ * the finger when it changes back to its normal floating size. */
+internal class PetArea(val width: Float, val height: Float, header: Float, val size: Float) {
+    private val inset = header.coerceIn(0f, (height - BALL_DP).coerceAtLeast(0f))
+
+    fun resting(place: PetPlace, centre: Offset?, signal: PetSignal): Offset {
+        if (centre != null) return Offset(
+            (centre.x - size / 2).coerceIn(0f, (width - size).coerceAtLeast(0f)),
+            (centre.y - size / 2).coerceIn(0f, (height - size).coerceAtLeast(0f)))
+        val available = height - inset
+        val gap = if (signal == PetSignal.None) 0f else minOf(24f, (available - BALL_DP).coerceAtLeast(0f))
+        return Offset(place.left(width), inset + place.top(available).coerceAtLeast(gap))
+    }
+
+    fun dropped(at: Offset): PetPlace {
+        val delta = (size - BALL_DP) / 2
+        return PetPlace.at(at.x + delta, at.y + delta - inset, width, height - inset)
+    }
+}
 
 /**
  * The maid as a ball floating over the pages. A tap opens the conversation. A hold picks her
@@ -112,7 +134,8 @@ private class Spot(val resting: Offset, val width: Float, val height: Float)
  */
 @Composable
 internal fun FilinBall(modifier: Modifier, mood: PetMood, visible: Boolean, place: PetPlace,
-    onPlace: (PetPlace) -> Unit, onTap: () -> Unit, signal: PetSignal = PetSignal.None) {
+    onPlace: (PetPlace) -> Unit, onTap: () -> Unit, signal: PetSignal = PetSignal.None,
+    dock: PetDock? = null, header: Float = 0f) {
     if (!visible) return
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
@@ -124,19 +147,18 @@ internal fun FilinBall(modifier: Modifier, mood: PetMood, visible: Boolean, plac
     // picked up: she rises a little over a shadow. The box itself is not scaled, so that she keeps step with the finger.
     val lift by animateFloatAsState(if (lifted && !reduced) 1f else 0f, tween(if (lifted) 140 else 260, easing = Motion.Ease), label = "filin-lift")
     val rise = with(density) { 4.dp.toPx() }
-    BoxWithConstraints(modifier) {
-        val width = maxWidth.value
-        val height = maxHeight.value
-        val resting = remember(place, width, height, signal) {
-            Offset(place.left(width), place.top(height).coerceAtLeast(if (signal == PetSignal.None) 0f else minOf(24f, (height - BALL_DP).coerceAtLeast(0f))))
-        }
-        val spot by rememberUpdatedState(Spot(resting, width, height))
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    BoxWithConstraints(modifier.onGloballyPositioned { origin = it.positionInRoot() }) {
+        val size = dock?.size ?: BALL_DP
+        val area by rememberUpdatedState(PetArea(maxWidth.value, maxHeight.value, header, size))
+        val centre = dock?.let { (it.centre - origin) / density.density }
+        val resting by rememberUpdatedState(area.resting(place, centre, signal))
         val drop by rememberUpdatedState(onPlace)
         val at = if (lifted) from + carried else resting
         Box(
             Modifier
                 .offset { IntOffset(with(density) { at.x.dp.roundToPx() }, with(density) { at.y.dp.roundToPx() }) }
-                .size(BALL)
+                .size(size.dp)
                 .background(if (lift > 0f) Ink.Scrim.copy(alpha = Ink.Scrim.alpha * .55f * lift) else Color.Transparent, CircleShape)
                 .pointerInput(Unit) {
                     awaitEachGesture {
@@ -145,7 +167,7 @@ internal fun FilinBall(modifier: Modifier, mood: PetMood, visible: Boolean, plac
                         // picked up where she was: she stays under the finger by the same hold until it lifts.
                         // The way is added up change by change: the pointer's place is given relative to
                         // the ball, which is itself on the move, so it cannot be read as a place on the window.
-                        from = spot.resting
+                        from = resting
                         carried = Offset.Zero
                         lifted = true
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -160,15 +182,17 @@ internal fun FilinBall(modifier: Modifier, mood: PetMood, visible: Boolean, plac
                         if (last != null) carried += last.positionChange().inDp()
                         if (letGo) last.consume()
                         lifted = false
-                        if (letGo) drop(PetPlace.at(from.x + carried.x, from.y + carried.y, spot.width, spot.height))
+                        if (letGo) drop(area.dropped(from + carried))
                     }
                 }
                 .clickable(role = Role.Button, onClick = onTap)
                 .semantics { contentDescription = tr(R.string.ui_0014); stateDescription = tr(R.string.ui_0061) },
             contentAlignment = Alignment.Center,
-        ) { FilinPixelPet(Modifier.size(BALL - 2.dp).graphicsLayer { translationY = -rise * lift }, mood, visible) }
+        ) { FilinPixelPet(Modifier.size(size.dp - 2.dp).graphicsLayer { translationY = -rise * lift }, mood, visible) }
         if (visible) PetSignalBubble(signal, Modifier.offset {
-            IntOffset(with(density) { (at.x + 12f).dp.roundToPx() }, with(density) { (at.y - 24f).coerceAtLeast(0f).dp.roundToPx() })
+            // In a title bar the signal sits at the top corner rather than pushing the pet onto the controls below.
+            val x = if (at.y < 24f) (at.x - 16f).coerceAtLeast(0f) else at.x + (size - 34f) / 2
+            IntOffset(with(density) { x.dp.roundToPx() }, with(density) { (at.y - 24f).coerceAtLeast(0f).dp.roundToPx() })
         })
     }
 }

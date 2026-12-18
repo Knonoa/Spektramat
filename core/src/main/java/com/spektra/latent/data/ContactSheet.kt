@@ -33,18 +33,23 @@ internal object ContactSheet {
     private const val ROW = 400
     private const val WIDTH = COLUMNS * IMAGE_W + (COLUMNS + 1) * GAP
 
-    suspend fun export(context: Context, project: String, selected: List<Frame>, onProgress: suspend (Int) -> Unit): Result =
+    suspend fun export(context: Context, project: String, selected: List<Frame>,
+                       stopped: () -> Boolean = { false }, onProgress: suspend (Int) -> Unit): Result =
         withContext(Dispatchers.IO) {
             require(selected.isNotEmpty()) { tr(R.string.ui_0884) }
             val pages = ArrayList<SavedPrint>()
             val parts = selected.sortedBy { it.number }.chunked(PER_PAGE)
             val stamp = System.currentTimeMillis()
             val job = currentCoroutineContext()
+            fun checkStop() {
+                job.ensureActive()
+                if (stopped()) throw ContactStopped()
+            }
             var done = 0
             try {
                 for ((index, frames) in parts.withIndex()) {
                     val saved = PrintStorage.renderGate.withLock {
-                        job.ensureActive()
+                        checkStop()
                         val rows = (frames.size + COLUMNS - 1) / COLUMNS
                         val page = Bitmap.createBitmap(WIDTH, TOP + rows * ROW, Bitmap.Config.ARGB_8888)
                         try {
@@ -57,7 +62,7 @@ internal object ContactSheet {
                             canvas.drawText(tr(R.string.ui_0885, (selected.size), (index + 1), (parts.size)), GAP.toFloat(), 90f, text)
                             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
                             for ((cell, frame) in frames.withIndex()) {
-                                job.ensureActive()
+                                checkStop()
                                 val left = (GAP + (cell % COLUMNS) * (IMAGE_W + GAP)).toFloat()
                                 val top = (TOP + (cell / COLUMNS) * ROW).toFloat()
                                 val look = frame.look
@@ -78,8 +83,9 @@ internal object ContactSheet {
                                 canvas.drawText(fit("${frame.number.toString().padStart(2, '0')}  ${frame.name}", text, IMAGE_W.toFloat()), left, top + IMAGE_H + 38, text)
                                 onProgress(++done)
                             }
+                            checkStop()
                             PrintStorage.save(context, "ContactSheet_${stamp}_${index + 1}.jpg", "image/jpeg",
-                                shouldStop = { job.ensureActive(); false }) { output ->
+                                shouldStop = { job.ensureActive(); stopped() }) { output ->
                                 if (!page.compress(Bitmap.CompressFormat.JPEG, 94, output)) throw IOException(tr(R.string.ui_0886))
                             }
                         } finally { page.recycle() }
@@ -87,10 +93,14 @@ internal object ContactSheet {
                     pages += saved
                 }
                 Result(pages)
+            } catch (_: com.spektra.latent.engine.DevelopCancelled) { Result(pages, tr(R.string.workflow_contact_stopped))
+            } catch (_: ContactStopped) { Result(pages, tr(R.string.workflow_contact_stopped))
             } catch (e: CancellationException) { throw e
             } catch (e: OutOfMemoryError) { Result(pages, tr(R.string.ui_0887))
             } catch (e: Exception) { Result(pages, e.message ?: tr(R.string.ui_0888)) }
         }
+
+    private class ContactStopped : Exception()
 
     private fun fit(text: String, paint: Paint, width: Float): String {
         if (paint.measureText(text) <= width) return text

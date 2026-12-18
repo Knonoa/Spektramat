@@ -1,5 +1,6 @@
 package com.spektra.latent.ui
 
+import com.spektra.latent.integration.FilinControl
 import com.spektra.latent.i18n.localizedLabel
 
 import androidx.compose.animation.core.animateFloatAsState
@@ -75,10 +76,13 @@ fun List<Choice>.opts(): List<Opt> = map { Opt(it.wire, it.label) }
 enum class SegStyle(val height: Dp, val pad: Dp, val font: Float) {
     Regular(36.dp, 15.dp, 12.5f),
     Small(30.dp, 11.dp, 12f),
+    StockFilter(30.dp, 4.dp, 12f),
+    ToneNarrow(30.dp, 2.dp, 11f),
     /** The tabs inside the top capsule. */
     Tabs(42.dp, 13.dp, 13.5f),
     /** The same on a narrow phone, where the two capsules have to share less. */
     TabsNarrow(42.dp, 9.dp, 13.5f),
+    TabsCompact(42.dp, 4.dp, 12f),
     /** The darkroom's steps. */
     Steps(38.dp, 15.dp, 13.5f),
     Workbench(44.dp, 2.dp, 13f),
@@ -119,6 +123,7 @@ fun Seg(
     ) {
         for (o in options) {
             val on = o.id == selected
+            FilinControl(o.label, type = "choice", state = on, target = o.id) { onSelect(o.id) }
             Row(
                 Modifier
                     .then(if (block && !o.fit) Modifier.weight(1f) else Modifier)
@@ -166,6 +171,7 @@ fun Chip(
     swatch: Color? = null,
     enabled: Boolean = true,
 ) {
+    FilinControl(label, enabled, "choice", on) { onClick() }
     val shape = RoundedCornerShape(50)
     Row(
         modifier
@@ -236,6 +242,10 @@ private val thumbGlow = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS
 /** On or off. The thumb is a droplet with a pilot light in it; the light is amber when on. */
 @Composable
 fun Toggle(on: Boolean, onChange: (Boolean) -> Unit, label: String, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    FilinControl(label, enabled, "toggle", on) { value ->
+        val next = value?.toBooleanStrictOrNull() ?: error("请提供 true 或 false。")
+        if (next != on) onChange(next)
+    }
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val k by animateFloatAsState(if (on) 1f else 0f, tween(420, easing = Motion.Spring), label = "toggle")
@@ -375,12 +385,20 @@ fun SettingRow(title: String, detail: String, modifier: Modifier = Modifier, end
 fun TextEntry(
     value: String, onChange: (String) -> Unit, hint: String, onDone: () -> Unit,
     modifier: Modifier = Modifier, keyboardType: KeyboardType = KeyboardType.Text,
+    limit: Int = 40, lines: Int = 1,
 ) {
+    if (keyboardType != KeyboardType.Password && keyboardType != KeyboardType.NumberPassword) {
+        // Advertise the field and limits, never return its existing text to the model.
+        FilinControl(hint, type = "text", state = "limit=$limit") { text ->
+            require(text != null && text.length <= limit && (lines > 1 || '\n' !in text)) { "文字为空或超出长度限制。" }
+            onChange(text)
+        }
+    }
     val shape = RoundedCornerShape(14.dp)
     Box(
         modifier
             .fillMaxWidth()
-            .height(46.dp)
+            .height((24 + lines * 22).dp)
             .clip(shape)
             .background(Ink.Well)
             .border(1.dp, Ink.Line2, shape)
@@ -390,11 +408,11 @@ fun TextEntry(
         if (value.isEmpty()) Txt(hint, Type.body, color = Ink.Faint)
         BasicTextField(
             value = value,
-            onValueChange = { if (it.length <= 40) onChange(it.replace("\n", "")) },
-            singleLine = true,
+            onValueChange = { if (it.length <= limit || it.length < value.length) onChange(if (lines == 1) it.replace("\n", "") else it) },
+            singleLine = lines == 1, maxLines = lines,
             textStyle = Type.body.copy(color = Ink.GlassText),
             cursorBrush = SolidColor(Ink.Accent),
-            keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done),
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = if (lines == 1) ImeAction.Done else ImeAction.Default),
             keyboardActions = KeyboardActions(onDone = { onDone() }),
             modifier = Modifier.fillMaxWidth(),
         )

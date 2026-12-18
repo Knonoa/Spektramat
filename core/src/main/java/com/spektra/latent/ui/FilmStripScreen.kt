@@ -1,5 +1,6 @@
 package com.spektra.latent.ui
 
+import com.spektra.latent.integration.FilinControl
 import com.spektra.latent.i18n.tr
 import com.spektra.latent.R
 
@@ -52,6 +53,7 @@ import com.spektra.latent.data.StripArt
 import com.spektra.latent.data.StripImprint
 import com.spektra.latent.data.StripPrinter
 import com.spektra.latent.model.DateBack
+import com.spektra.latent.model.StampContent
 import com.spektra.latent.model.EdgeChoices
 import com.spektra.latent.model.Shooting
 import com.spektra.latent.model.FilmStrip
@@ -112,7 +114,7 @@ private fun StripAppearance(strip: FilmStrip, onChange: (FilmStrip) -> Unit) {
         }
         if (strip.profile?.format?.hasDateBack != false) {
             val back = strip.dateBack
-            Ctl(tr(R.string.ui_0189), note = tr(R.string.ui_0190)) {
+            Ctl(tr(R.string.ui_0189), note = tr(R.string.stamp_strip)) {
                 val choice = if (back == null) "keep" else if (back.on) "on" else "off"
                 Chips(listOf(Opt("keep", tr(R.string.ui_0191)), Opt("off", tr(R.string.ui_0035)), Opt("on", tr(R.string.ui_0192))), choice,
                     { onChange(strip.copy(dateBack = when (it) {
@@ -122,11 +124,19 @@ private fun StripAppearance(strip: FilmStrip, onChange: (FilmStrip) -> Unit) {
                     })) }, wrap = true)
             }
             if (back?.on == true) {
-                Ctl(tr(R.string.ui_0193)) {
+                StampChoices(back.content, tr(R.string.stamp_params_note).takeIf { back.content != StampContent.Date }) {
+                    onChange(strip.copy(dateBack = back.withContent(it)))
+                }
+                val opacity = tr(R.string.stamp_opacity)
+                Ctl(opacity, value = "${back.opacity.toInt()}%", valueSet = back.opacity != 100f) {
+                    Ruler(opacity, back.opacity, 0f, 100f, 1f, 100f,
+                        { onChange(strip.copy(dateBack = back.copy(opacity = it))) }, {})
+                }
+                if (back.content != StampContent.Parameters) Ctl(tr(R.string.ui_0193)) {
                     Chips(EdgeChoices.faces.filter { it.wire != "data" }.map { Opt(it.wire, it.label) }, back.face,
                         { onChange(strip.copy(dateBack = back.copy(face = it))) }, wrap = true)
                 }
-                Ctl(tr(R.string.ui_0194)) {
+                if (back.content != StampContent.Parameters) Ctl(tr(R.string.ui_0194)) {
                     Chips(EdgeChoices.orders.map { Opt(it.wire, it.label) }, back.order,
                         { onChange(strip.copy(dateBack = back.copy(order = it))) }, wrap = true)
                 }
@@ -307,6 +317,9 @@ internal fun StripControls(
                             }
                         }, contentAlignment = Alignment.Center) {
                         Txt("☰ ${i + 1}", Type.numSmall, color = Ink.Accent)
+                    }
+                    FilinControl(tr(R.string.ui_0799, i + 1), frames[cell.id] != null, target = cell.id) {
+                        order = false; cropId = cell.id
                     }
                     Box(Modifier.size(45.dp).clip(RoundedCornerShape(5.dp)).background(Ink.Well)
                         .clickable { if (frames[cell.id] != null) { order = false; cropId = cell.id } }) {

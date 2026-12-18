@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import com.spektra.latent.data.CreativeSource
 import com.spektra.latent.data.Frame
+import com.spektra.latent.data.BenchStore
+import com.spektra.latent.data.benchFrames
 import com.spektra.latent.data.PhotoProxyStore
 import com.spektra.latent.engine.FilmEngine
 import com.spektra.latent.gl.PhotoPreviewRenderer
@@ -32,13 +34,12 @@ internal class AgentVisuals(private val host: Integrations) {
     private fun active(id: Long) = host.darkroom?.takeIf { host.darkroomFrame == id }
     fun look(frame: Frame): Look = active(frame.id)?.look ?: frame.look
     fun currentId(): Long? = host.currentPhoto?.invoke() ?: queue().let { ids ->
-        host.app.getSharedPreferences("bench", android.content.Context.MODE_PRIVATE).getLong("frame", -1).takeIf { it in ids }
+        BenchStore(host.app).resume().frameId?.takeIf { it in ids }
             ?: ids.firstOrNull()
     }
     fun queue(): List<Long> = host.benchPhotos?.invoke() ?: run {
-        val removed = host.app.getSharedPreferences("bench", android.content.Context.MODE_PRIVATE)
-            .getStringSet("removedFrames", emptySet()).orEmpty()
-        library.rolls.value.flatMap { it.frames }.sortedByDescending { it.taken }.filterNot { it.id.toString() in removed }.map { it.id }
+        val store = BenchStore(host.app)
+        benchFrames(library.rolls.value, store.resume().projectId, store.removed.value).map { it.id }
     }
 
     fun info(frame: Frame): JSONObject = obj("id" to frame.id, "name" to frame.name,

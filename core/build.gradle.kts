@@ -4,6 +4,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// The default library ships neither the model files nor the ONNX Runtime AAR.
+val canonMatch = providers.gradleProperty("canonMatch").orNull == "true"
+
 // The app's body as one library: the design system, the library and the print
 // desk, the camera and the monitor, the built-in plugins, and the agent's maid.
 // The `app` module is the shell that packages it; a plugin loaded from an APK
@@ -11,6 +14,7 @@ plugins {
 android {
     namespace = "com.spektra.latent"
     compileSdk = 35
+    ndkVersion = "27.2.12479018" // Use the engine's toolchain to strip packaged native libraries.
 
     defaultConfig {
         minSdk = 26
@@ -18,9 +22,39 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Match the photo app in instrumentation. Falling back to minSdk (26) puts Android's
+    // old-target warning above the Activity and prevents keyboard / accessibility tests.
+    testOptions { targetSdk = 35 }
+
     // Lifecycle tests launch the same shell activity used by the app. The
     // library test APK needs its source and manifest entry explicitly.
     sourceSets.named("androidTest") { java.srcDir(rootProject.file("app/src/main/java")) }
+
+    sourceSets.named("main") {
+        java.srcDir(if (canonMatch) "src/canonMatch/java" else "src/noCanonMatch/java")
+    }
+    if (canonMatch) {
+        val models = rootProject.file("dist/ColorMatchNext/onnx")
+        val files = listOf("embedding.onnx", "canonicalizer.onnx", "restyler.onnx",
+            "manifest.json", "LICENSE.txt", "NOTICE.txt")
+        files.forEach { require(models.resolve(it).isFile) { "Missing CanonCGT asset: $models/$it" } }
+        val assetsDir = layout.buildDirectory.dir("generated/canonMatchAssets")
+        val prepareCanonMatchAssets = tasks.register<Sync>("prepareCanonMatchAssets") {
+            from(models) { include(files); into("canoncgt") }
+            into(assetsDir)
+        }
+        tasks.named("preBuild") { dependsOn(prepareCanonMatchAssets) }
+        sourceSets.named("main") {
+            assets.srcDir(assetsDir)
+            // The Android AAR omits the license and notices. Keep these in sync with ORT below.
+            assets.srcDir("src/canonMatch/data")
+        }
+        androidResources.noCompress += "onnx"
+        // Synthetic PyTorch goldens are test-only, never shipped with the app.
+        sourceSets.named("androidTest") {
+            assets.srcDir(rootProject.file(providers.gradleProperty("canonFixtures").getOrElse("build/next/phase2/onnx-fixtures")))
+        }
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -37,6 +71,7 @@ android {
 }
 
 dependencies {
+    if (canonMatch) implementation("com.microsoft.onnxruntime:onnxruntime-android:1.23.2")
     api(project(":engine"))
     implementation(project(":agent"))
     implementation(project(":mcp"))

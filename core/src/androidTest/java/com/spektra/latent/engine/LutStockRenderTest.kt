@@ -98,7 +98,7 @@ class LutStockRenderTest {
 
     @Test fun theCatalogListsEveryLutLookWithItsGrainAndItsMonochromeMark() {
         val luts = FilmEngine.catalog.luts
-        assertEquals(27, luts.size)
+        assertEquals(27, luts.count { !it.custom })
         assertTrue(luts.all { it.lut && it.id.startsWith("lut:") && it.paper.isEmpty() && !it.positive && !it.cine })
         assertEquals("Fuji Superia 400", luts.first { it.id == "lut:fuji_superia_400" }.name)
         val delta = luts.first { it.id == "lut:ilford_delta_3200" }

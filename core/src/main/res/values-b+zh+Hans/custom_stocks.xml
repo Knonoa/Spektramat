@@ -1,0 +1,31 @@
+<resources>
+    <string name="stock_mine">我的</string>
+    <string name="stock_my_lut">自定义 LUT</string>
+    <string name="stock_my_film">自定义光谱</string>
+    <string name="stock_import">导入 LUT / ZIP</string>
+    <string name="stock_create">参考图制片</string>
+    <string name="stock_limit">最多选择 12 张参考图</string>
+    <string name="stock_bad_photo">第 %1$d 张参考图无法读取，或没有可用色调。请重新选择。</string>
+    <string name="stock_bad_lut">无法读取。请检查文件权限和可用空间后重试。</string>
+    <string name="stock_write_error">无法保存模型，请检查剩余空间。</string>
+    <string name="stock_applied">已保存并应用</string>
+    <string name="stock_duplicate">已应用已有的同款型号</string>
+    <string name="stock_spectra">查看光谱</string>
+    <string name="stock_saving">正在保存…</string>
+    <string name="stock_save">保存并应用</string>
+    <string name="stock_lut_hint">可多选 .cube、.3dl、Hald PNG 和 ZIP。先预览挑选，再存入「我的」。</string>
+    <string name="stock_reference_hint">从 RGB 估计相对光谱，并非实测胶片数据。主体与光线会影响风格。每张图等权，仅在本机保存模型，不保留参考图。</string>
+    <string name="stock_analyzing">正在分析 %1$d / %2$d…</string>
+    <string name="stock_name">为型号命名</string>
+    <string name="stock_suggest">光谱 %1$02d</string>
+    <string name="stock_variant">另存为新型号</string>
+    <string name="stock_export">导出 CSV</string>
+    <string name="stock_exported">已导出光谱数据</string>
+    <string name="stock_export_error">无法写入 CSV，请换一个保存位置。</string>
+    <string name="stock_base">基础负片</string>
+    <string name="stock_strength">参考风格强度</string>
+    <string name="stock_summary">%1$d 张参考图  ·  81 波段  ·  各区峰值归一化</string>
+    <string name="stock_shadows">暗部</string>
+    <string name="stock_midtones">中间调</string>
+    <string name="stock_highlights">高光</string>
+</resources>

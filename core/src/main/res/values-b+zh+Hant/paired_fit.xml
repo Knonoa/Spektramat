@@ -1,0 +1,36 @@
+<resources>
+    <string name="fit_small">第 %1$d 組圖片太小。請選構圖一致、解析度更高的圖片。</string>
+    <string name="fit_aspect">第 %1$d 組長寬比不同。請檢查方向，依相同裁切重新匯出。</string>
+    <string name="fit_duplicate">第 %1$d 組有重複檔案。原圖與目標成片請分別選擇，每個檔案只用一次。</string>
+    <string name="fit_coverage">第 %1$d 組可比較區域太少。請避開透明、死黑或色彩溢出的畫面。</string>
+    <string name="fit_flat">第 %1$d 組明暗層次太少。請選包含多種亮度的場景，不要只用少數色塊。</string>
+    <string name="fit_texture">第 %1$d 組無法確認對齊。請選細節清晰的場景，避免純漸層或重複紋理。</string>
+    <string name="fit_alignment">第 %1$d 組細節不一致。請核對檔案、裁切、旋轉和主體移動。未自動校正。</string>
+    <string name="fit_read">第 %1$d 組有圖片無法讀取。請重新選擇可存取的 sRGB 圖片。</string>
+    <string name="fit_no_support">有效色彩或明暗變化不足。請改用層次更豐富的場景。</string>
+    <string name="fit_failed">物理擬合未完成。請檢查基礎負片後再試。</string>
+    <string name="fit_targets_only">僅用目標成片估計，不做配對檢查</string>
+    <string name="fit_check">檢查對齊與明暗層次 · 第 %1$d / %2$d 組</string>
+    <string name="fit_standard">傳統初值 · 精修進度 %1$d / 30</string>
+    <string name="fit_neural">神經初值 · 精修進度 %1$d / 30</string>
+    <string name="fit_unchecked">無法驗證 · 有配對不足 8 個有效保留色塊。建議改用截色更少的畫面。</string>
+    <string name="fit_score_failed">無法驗證 · 保留色塊計算失敗。已保留擬合結果。</string>
+    <string name="fit_error">可信度低 · 有配對誤差仍偏大。請核對對齊與各組成片的風格是否一致。</string>
+    <string name="fit_tones">可信度有限 · 明暗涵蓋不全。建議補充暗部與亮部都清楚的場景。</string>
+    <string name="fit_colour">可信度有限 · 色相單一。儲存前請用色彩更豐富的場景複核。</string>
+    <string name="fit_sparse">可信度有限 · 有效區域少或邊緣吻合度偏低。請複核裁切與細節。</string>
+    <string name="fit_rank">可信度有限 · 部分參數效果難以區分，自動擬合時已保持中性。</string>
+    <string name="fit_limit">可信度有限 · 自動擬合有參數接近邊界。建議換一種底片對比。</string>
+    <string name="fit_marginal">可信度有限 · 改善較小或仍有色差。建議換場景對比。</string>
+    <string name="fit_supported">本組吻合度較好。儲存前請換一個場景複核。</string>
+    <string name="fit_guarded">資訊有限，已加強約束，僅用傳統初值。</string>
+    <string name="fit_used_cold">按擬合區誤差保留傳統初值。</string>
+    <string name="fit_used_warm">按擬合區誤差採用神經初值。</string>
+    <string name="fit_details">查看可信度依據</string>
+    <string name="fit_hide">收起依據</string>
+    <string name="fit_cells">擬合色塊 %1$d / %2$d · 有效保留 %3$d\n最低邊緣相關係數 %4$.2f</string>
+    <string name="fit_zones">原圖 · 暗部 %1$d%%，中間調 %2$d%%，亮部 %3$d%%\n有效亮度級 %4$d / 16 · 色相級 %5$d / 8</string>
+    <string name="fit_params">彩色樣本 %2$d%% · 自動擬合啟用 %1$d / 9 個參數</string>
+    <string name="fit_worst">目前單組最大平均誤差：%1$.2f</string>
+    <string name="fit_scope">保留色塊來自同一批照片，只用於檢查，不參與自動擬合或選擇初值。可信度不是機率，也不代表實測光譜。</string>
+</resources>

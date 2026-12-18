@@ -123,6 +123,8 @@ data class Edge(
     }
 }
 
+internal enum class StampContent { Date, Parameters, Both }
+
 /** A date back: the date (and, if wanted, the shooting data) exposed onto the film from behind. */
 data class DateBack(
     val on: Boolean = false,
@@ -137,11 +139,24 @@ data class DateBack(
     val manual: String = "",
     val leaks: Float = 0f,
     val glow: Float = 0f,
+    val opacity: Float = 100f,
 ) {
+    // Keep the established wire representation for saved edits, recipes and strip layouts.
+    internal val content: StampContent get() = when {
+        face == "data" -> StampContent.Parameters
+        withData -> StampContent.Both
+        else -> StampContent.Date
+    }
+
+    internal fun withContent(content: StampContent) = copy(
+        face = if (content == StampContent.Parameters) "data" else face.takeUnless { it == "data" } ?: "lcd",
+        withData = content == StampContent.Both,
+    )
+
     fun toJson(): JSONObject = JSONObject()
         .put("on", on).put("face", face).put("order", order).put("placement", placement).put("corner", corner)
         .put("size", size.toDouble()).put("brightness", brightness.toDouble()).put("withData", withData)
-        .put("manual", manual).put("leaks", leaks.toDouble()).put("glow", glow.toDouble())
+        .put("manual", manual).put("leaks", leaks.toDouble()).put("glow", glow.toDouble()).put("opacity", opacity.toDouble())
 
     companion object {
         fun fromJson(o: JSONObject?): DateBack {
@@ -161,6 +176,7 @@ data class DateBack(
                 withData = o.optBoolean("withData", false),
                 manual = o.optString("manual", "").takeIf { parseDate(it) != null } ?: "",
                 leaks = f("leaks", 0f, 0f, 100f), glow = f("glow", 0f, 0f, 100f),
+                opacity = f("opacity", 100f, 0f, 100f),
             )
         }
 
@@ -171,7 +187,7 @@ data class DateBack(
             val y = p[0].toIntOrNull() ?: return null
             val m = p[1].toIntOrNull() ?: return null
             val d = p[2].toIntOrNull() ?: return null
-            if (y !in 1900..2099 || m !in 1..12 || d !in 1..31) return null
+            if (y !in 1900..2099 || m !in 1..12 || d !in 1..java.time.YearMonth.of(y, m).lengthOfMonth()) return null
             return intArrayOf(y, m, d)
         }
     }
@@ -358,6 +374,18 @@ object Aspects {
     }
 }
 
+// Old recipes could print shutter and aperture with the date back off. Show their
+// actual content until the user explicitly changes the switch or content.
+internal val Look.hasEdgeData get() = edge.on && !edge.open && edge.data
+internal val Look.stampContent: StampContent get() = when {
+    !hasEdgeData || date.face == "data" -> date.content
+    date.on -> StampContent.Both
+    else -> StampContent.Parameters
+}
+
+internal fun Look.withStamp(enabled: Boolean, content: StampContent = stampContent) =
+    copy(edge = edge.copy(data = false), date = date.withContent(content).copy(on = enabled))
+
 /** What [look] puts on the negative around and over a frame shot as [shooting] says. */
 internal fun rebateOf(look: Look, shooting: Shooting?, frameSeed: Int): Rebate {
     val format = Format.of(look.format)
@@ -389,13 +417,13 @@ internal fun rebateOf(look: Look, shooting: Shooting?, frameSeed: Int): Rebate {
         frameNumber = edge.frameNumber,
         fog = edge.fog / 100f, leaks = edge.leaks / 100f,
         fNumber = (shot?.fNumber ?: 0.0).toFloat(),
-        date = printsDate || edgeData.isNotEmpty(),
+        date = back.opacity > 0f && (printsDate || edgeData.isNotEmpty()),
         // with the back off, "data" would read the (empty) date line; any other face reads the data line
         dateStyle = if (printsDate) back.face else "lcd",
         dateText = dateText, dataText = dataText,
         datePlacement = if (open) "frame" else back.placement, dateCorner = back.corner,
         dateSize = back.size / 100f, dateEv = back.brightness,
-        dateLeaks = back.leaks / 100f, dateGlow = back.glow / 100f,
+        dateLeaks = back.leaks / 100f, dateGlow = back.glow / 100f, dateOpacity = back.opacity / 100f,
         // the edge's line belongs on the film beside the frame, never in the picture
         dataInFrame = printsDate,
     )

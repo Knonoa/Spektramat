@@ -1,0 +1,16 @@
+<resources>
+    <string name="match_short">追色</string>
+    <string name="match_title">參考圖追色</string>
+    <string name="match_tools_short">追色</string>
+    <string name="match_tools">追色、擬合與匯入</string>
+    <string name="match_hint">選擇 1–12 張風格相近的照片，分別匹配暗部、中間調和高光的色彩，保留目前照片的明暗。無需選擇底片。</string>
+    <string name="match_pick">選擇參考圖</string>
+    <string name="match_name">追色 %1$02d</string>
+    <string name="match_before">校正原片</string>
+    <string name="match_after">拖曳比較 · 追色後</string>
+    <string name="match_change">重選參考圖</string>
+    <string name="match_dedup">相同的參考圖已合併。</string>
+    <string name="match_ref">參考圖 %1$d</string>
+    <string name="match_no_gain">原片明暗層次不足，或參考色調已接近。試試其他照片或參考圖。</string>
+    <string name="match_note">相對光譜為估計值。儲存為 33³ LUT，取代底片並關閉質感，保留其他調整。預覽不含片邊和日期。</string>
+</resources>

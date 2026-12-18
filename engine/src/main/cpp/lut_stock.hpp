@@ -1,11 +1,11 @@
 // lut_stock.hpp -- looks that are colour tables rather than material.
 //
-// A LUT stock is a .cube file, the text format every grading tool reads and
+// A bundled LUT stock is a .cube file, the text format every grading tool reads and
 // writes: TITLE, LUT_3D_SIZE, DOMAIN_MIN and DOMAIN_MAX, then size^3 lines of
-// RGB with red slowest and blue fastest. It stands where a film and its paper
-// stand: the corrected scene is encoded to sRGB, looked up in the cube,
-// decoded again, and finished as any print is. There is no material behind
-// it, so it has no grain, halation, paper, format or edge.
+// RGB. Shipped assets are blue-fastest; external .cube files are red-fastest.
+// A LUT replaces both film and paper: the corrected scene is encoded to
+// the selected input space, looked up, decoded and finished as any print is.
+// There is no material behind it, so it has no material halation or paper.
 //
 // The table is sampled tetrahedrally, each cell cut into six tetrahedra by
 // the order of r, g and b, the way the usual GPU implementations do it, so a
@@ -51,6 +51,12 @@ struct Cube {
     std::vector<float> rgb;              // ((r * size + g) * size + b) * 3
     float domain_min[3] = {0, 0, 0};
     float domain_max[3] = {1, 1, 1};
+    // Optional input curves (Resolve .cube). A pure 1D table has size == 0.
+    std::vector<float> curves;
+    float curve_min[3] = {0, 0, 0}, curve_max[3] = {1, 1, 1};
+    int three_dl_bits = 0, hald_level = 0;
+    // Wire codes in LutProfile.kt. Never inferred from filenames or comments.
+    int input = 0, output = 0;
     Grain grain;                         // from the .json beside the .cube
     bool monochrome = false;
 };
@@ -120,101 +126,181 @@ inline bool read_header(const std::string& text, Header& header, std::string& er
     return header.size > 0;
 }
 
-// The whole file. False and `error` for anything that is not one 3D table.
-inline bool parse_cube(const std::string& text, Cube& cube, std::string& error) {
+// Keep the original asset layout without imposing it on external grading tools.
+enum class CubeOrder { BundledBlueFastest, StandardRedFastest };
+inline bool parse_cube(const std::string& text, Cube& cube, std::string& error,
+                       CubeOrder order = CubeOrder::BundledBlueFastest) {
     cube = Cube();
-    Header header;
-    std::vector<float> values;
-    bool has_min = false, has_max = false, has_1d = false;
+    error.clear();
+    const bool external = order == CubeOrder::StandardRedFastest;
+    const int limit = external ? 65 : kMaxSize;
+    bool has_min = false, has_max = false, curve_range = false, grid_range = false;
+    size_t curves = 0;
+    int max_code = 0;
+    size_t rows = 0, count = 0;
     const char* p = after_bom(text);
     const char* end = text.c_str() + text.size();
     int number = 0;
+    auto fail = [&](const char* message) {
+        error = "line " + std::to_string(number) + ": " + message;
+        return false;
+    };
     while (p < end) {
         ++number;
         const char* eol = (const char*)memchr(p, '\n', (size_t)(end - p));
         const char* stop = eol ? eol : end;
         const char *first, *last;
-        trim(p, stop, first, last);
+        const auto comment = (const char*)memchr(p, '#', (size_t)(stop - p));
+        trim(p, comment ? comment : stop, first, last);
         p = eol ? eol + 1 : end;
-        if (first == last || *first == '#') continue;
+        if (first == last) continue;
         const char* word_end = first;
         while (word_end < last && !std::isspace((unsigned char)*word_end)) ++word_end;
-        if (std::isalpha((unsigned char)*first)) {
-            if (same_word(first, word_end, "TITLE")) {
-                const char *t, *u;
-                trim(word_end, last, t, u);
-                if (u - t >= 2 && *t == '"' && u[-1] == '"') { ++t; --u; }
-                // kept in the header: the catalog reads names from there
-                header.title.assign(t, (size_t)(u - t));
-            } else if (same_word(first, word_end, "LUT_3D_SIZE")) {
+        auto keyword = [&](const char* word) { return same_word(first, word_end, word); };
+        const char* at = first;
+        // strtof skips newlines. Check every token boundary, including missing
+        // components and trailing junk, before accepting an untrusted row.
+        auto spaces = [&] { while (at < last && std::isspace((unsigned char)*at)) ++at; };
+        auto numbers = [&](float* values, int n) {
+            for (int i = 0; i < n; ++i) {
+                spaces();
+                if (at == last) return false;
                 char* after = nullptr;
-                const long size = strtol(word_end, &after, 10);
-                if (after == word_end || size < kMinSize || size > kMaxSize) {
-                    error = "LUT_3D_SIZE must be " + std::to_string(kMinSize) + ".." + std::to_string(kMaxSize);
-                    return false;
-                }
-                cube.size = (int)size;
-                values.reserve((size_t)cube.size * cube.size * cube.size * 3);
-            } else if (same_word(first, word_end, "LUT_1D_SIZE")) {
-                has_1d = true;
-            } else if (same_word(first, word_end, "DOMAIN_MIN") || same_word(first, word_end, "DOMAIN_MAX")) {
-                const bool is_min = same_word(first, word_end, "DOMAIN_MIN");
-                float* into = is_min ? cube.domain_min : cube.domain_max;
-                const char* at = word_end;
-                for (int c = 0; c < 3; ++c) {
-                    char* after = nullptr;
-                    const float v = strtof(at, &after);
-                    if (after == at || !std::isfinite(v)) {
-                        error = std::string(first, (size_t)(word_end - first)) + " takes three finite numbers";
-                        return false;
-                    }
-                    into[c] = v;
-                    at = after;
-                }
-                (is_min ? has_min : has_max) = true;
+                const float v = strtof(at, &after);
+                if (after == at || after > last || (after < last && !std::isspace((unsigned char)*after)) ||
+                    !std::isfinite(v) || std::fabs(v) > 1e10f) return false;
+                values[i] = v;
+                at = after;
             }
-            // LUT_1D_INPUT_RANGE and the other keywords of the format describe
-            // a 1D table, which a look does not have.
+            spaces();
+            return at == last;
+        };
+        auto integer_code = [&](int& value) {
+            if (at == last || !std::isdigit((unsigned char)*at)) return false;
+            char* after = nullptr;
+            const long v = strtol(at, &after, 10);
+            if (after > last || v < 0 || v > 65535 || (after < last && !std::isspace((unsigned char)*after))) return false;
+            value = (int)v;
+            at = after;
+            spaces();
+            return true;
+        };
+        if (std::isalpha((unsigned char)*first)) {
+            if (rows || cube.three_dl_bits) return fail("unexpected keyword in table");
+            at = word_end;
+            if (keyword("TITLE")) continue;
+            if (external && keyword("LUT_1D_SIZE")) {
+                spaces();
+                char* after = nullptr;
+                const long n = strtol(at, &after, 10);
+                if (curves || after == at || after > last || n < 2 || n > 65536) return fail("invalid LUT_1D_SIZE");
+                at = after;
+                spaces();
+                if (at != last) return fail("invalid LUT_1D_SIZE");
+                curves = (size_t)n;
+                cube.curves.resize(3 * curves);
+            } else if (external && keyword("LUT_1D_INPUT_RANGE")) {
+                float range[2];
+                if (curve_range || !numbers(range, 2) || range[0] >= range[1]) return fail("invalid 1D range");
+                std::fill_n(cube.curve_min, 3, range[0]);
+                std::fill_n(cube.curve_max, 3, range[1]);
+                curve_range = true;
+            } else if (keyword("LUT_3D_SIZE")) {
+                spaces();
+                if (cube.size || at == last) return fail("missing or repeated LUT_3D_SIZE");
+                char* after = nullptr;
+                const long n = strtol(at, &after, 10);
+                if (after == at || after > last || n < kMinSize || n > limit)
+                    return fail(external ? "LUT_3D_SIZE must be 2..65" : "invalid LUT_3D_SIZE");
+                at = after;
+                spaces();
+                if (at != last) return fail("invalid LUT_3D_SIZE");
+                cube.size = (int)n;
+                count = (size_t)n * n * n;
+                cube.rgb.resize(3 * count);
+            } else if (keyword("DOMAIN_MIN") || keyword("DOMAIN_MAX")) {
+                const bool low = keyword("DOMAIN_MIN");
+                bool& seen = low ? has_min : has_max;
+                if (seen || !numbers(low ? cube.domain_min : cube.domain_max, 3)) return fail("invalid or repeated domain");
+                seen = true;
+            } else if (keyword("LUT_3D_INPUT_RANGE")) {
+                float range[2];
+                if (has_min || has_max || !numbers(range, 2)) return fail("invalid or conflicting input range");
+                std::fill_n(cube.domain_min, 3, range[0]);
+                std::fill_n(cube.domain_max, 3, range[1]);
+                grid_range = has_min = has_max = true;
+            } else return fail("unsupported LUT header");
             continue;
         }
-        float line[3];
-        const char* at = first;
-        for (int c = 0; c < 3; ++c) {
-            char* after = nullptr;
-            line[c] = strtof(at, &after);
-            if (after == at || !std::isfinite(line[c])) {
-                error = "line " + std::to_string(number) + " is not three finite numbers";
-                return false;
+        // Headerless Photoshop/Flame .3dl: only accept full-range uniform integer
+        // knots and an unambiguous full-scale output. Its blue axis advances first.
+        if (external && !count && !curves && !has_min && !has_max && !curve_range) {
+            int knots[65], n = 0;
+            while (at != last) {
+                if (n == 65 || !integer_code(knots[n])) return fail("invalid 3dl knots");
+                ++n;
             }
-            at = after;
+            if (n < 4 || (knots[n-1] != 255 && knots[n-1] != 1023 && knots[n-1] != 4095 && knots[n-1] != 65535))
+                return fail("missing 3dl input grid");
+            for (int i = 0; i < n; ++i)
+                if (std::abs(knots[i]*(n-1) - knots[n-1]*i)*2 > n-1) return fail("nonuniform 3dl grid");
+            cube.size = n;
+            count = (size_t)n * n * n;
+            cube.rgb.resize(3 * count);
+            cube.three_dl_bits = -1;
+            continue;
         }
-        if (!cube.size) { error = "LUT_3D_SIZE must come before the table"; return false; }
-        if (values.size() >= (size_t)cube.size * cube.size * cube.size * 3) {
-            error = "the table has more lines than LUT_3D_SIZE^3";
-            return false;
+        if (rows >= curves + count) return fail("missing size or excess rows");
+        if (rows < curves) {
+            if (!numbers(cube.curves.data() + rows*3, 3)) return fail("invalid curve row");
+        } else {
+            const size_t n = cube.size, i = rows - curves;
+            const size_t index = external && !cube.three_dl_bits ? (i % n * n + i / n % n) * n + i / (n * n) : i;
+            auto dst = cube.rgb.data() + index * 3;
+            if (cube.three_dl_bits) {
+                for (int c = 0; c < 3; ++c) {
+                    int v;
+                    if (!integer_code(v)) return fail("invalid 3dl code");
+                    dst[c] = (float)v;
+                    max_code = std::max(max_code, v);
+                }
+                if (at != last) return fail("invalid 3dl row");
+            } else if (!numbers(dst, 3)) return fail("expected three finite numbers");
         }
-        values.push_back(line[0]);
-        values.push_back(line[1]);
-        values.push_back(line[2]);
+        ++rows;
     }
-    if (has_1d) { error = "the file carries a 1D LUT; a look must be one 3D LUT"; return false; }
-    if (!cube.size) { error = "no LUT_3D_SIZE: a look must be a 3D LUT"; return false; }
-    if (values.size() != (size_t)cube.size * cube.size * cube.size * 3) {
-        error = "the table has " + std::to_string(values.size() / 3) + " of " +
-                std::to_string((size_t)cube.size * cube.size * cube.size) + " lines";
-        return false;
+    if (!rows || rows != count + curves) return fail("missing or incomplete table");
+    if (curve_range && !curves) return fail("orphan 1D range");
+    if (grid_range && !count) return fail("orphan 3D range");
+    for (int c = 0; c < 3; ++c)
+        if (!(cube.domain_max[c] > cube.domain_min[c])) return fail("invalid domain");
+    if (curves && !grid_range && (has_min || has_max)) {
+        if (count || curve_range) return fail("ambiguous curve domain");
+        std::copy_n(cube.domain_min, 3, cube.curve_min);
+        std::copy_n(cube.domain_max, 3, cube.curve_max);
     }
-    for (int c = 0; c < 3; ++c) {
-        if (!has_min) cube.domain_min[c] = 0;
-        if (!has_max) cube.domain_max[c] = 1;
-        if (!(cube.domain_max[c] > cube.domain_min[c])) { error = "DOMAIN_MAX must be above DOMAIN_MIN"; return false; }
+    if (cube.three_dl_bits) {
+        for (int bits : {8, 10, 12, 16}) if (max_code == (1 << bits)-1) cube.three_dl_bits = bits;
+        if (cube.three_dl_bits < 0) return fail("ambiguous 3dl output depth");
+        for (float& v : cube.rgb) v /= (float)max_code;
     }
-    cube.rgb = std::move(values);
     return true;
 }
 
-// One encoded sRGB pixel through the cube. `in` and `out` may be the same.
-inline void sample(const Cube& cube, const float in[3], float out[3]) {
+// A shaper is applied before the 3D domain, never clipped to the display in between.
+inline void lookup_table(const Cube& cube, const float in[3], float out[3]) {
+    float shaped[3];
+    if (!cube.curves.empty()) {
+        const int last = (int)(cube.curves.size()/3) - 1;
+        for (int c = 0; c < 3; ++c) {
+            const float t = std::clamp((in[c]-cube.curve_min[c])/(cube.curve_max[c]-cube.curve_min[c]), 0.f, 1.f) * last;
+            const int i = std::min((int)t, last-1);
+            const float a = cube.curves[3*i+c];
+            shaped[c] = a + (t-i) * (cube.curves[3*i+3+c]-a);
+        }
+        if (!cube.size) { std::copy_n(shaped, 3, out); return; }
+        in = shaped;
+    }
     const int n = cube.size;
     const float m = (float)(n - 1);
     float x[3];
@@ -268,6 +354,55 @@ private:
 inline const SrgbCurve& srgb_curve() {
     static const SrgbCurve curve;
     return curve;
+}
+
+// D65 linear BT.709/sRGB to camera primaries. Matrices composed from IEC/BT.709
+// and the V-Gamut, S-Gamut3.Cine, S-Gamut3, DJI D-Gamut XYZ matrices (Colour 0.4.7).
+// Normalised code values, not legal-range video. No guess about the originating camera.
+inline void encode_input(int profile, const float linear[3], float coded[3]) {
+    static constexpr float camera[][9] = {
+        {.58519634f,.32264203f,.09216217f, .07858844f,.81962681f,.10178458f, .02279402f,.11421673f,.86298831f},
+        {.64567948f,.25911455f,.09520598f, .08752999f,.75969956f,.15277045f, .03695742f,.12928090f,.83376168f},
+        {.56604908f,.34276309f,.09118783f, .07696138f,.79905450f,.12398412f, .02235091f,.10861205f,.86903704f},
+        {.61622462f,.28570989f,.09809492f, .05046052f,.79898645f,.15048488f, .02922047f,.16032890f,.81062465f},
+    };
+    for (int c = 0; c < 3; ++c) {
+        float x = linear[c];
+        if (profile >= 4 && profile <= 7) {
+            const auto* row = camera[profile-4] + 3*c;
+            x = row[0]*linear[0] + row[1]*linear[1] + row[2]*linear[2];
+        }
+        switch (profile) {
+            case 1: coded[c] = x < .018f ? 4.5f*x : 1.099f*std::pow(x, .45f)-.099f; break;
+            case 2: coded[c] = std::pow(x, 1.f/2.4f); break;
+            case 3: coded[c] = x; break;
+            case 4: coded[c] = x < .01f ? 5.6f*x+.125f : .241514f*std::log10(x+.00873f)+.598206f; break;
+            case 5: case 6:
+                coded[c] = (x < .01125f ? x*(171.2102946929f-95.f)/.01125f+95.f :
+                    420.f+261.5f*std::log10((x+.01f)/.19f))/1023.f; break;
+            case 7: coded[c] = x <= .0078f ? 6.025f*x+.0929f : .256663f*std::log10(.9892f*x+.0108f)+.584555f; break;
+            default: coded[c] = srgb_curve().encode(x);
+        }
+    }
+}
+
+// Common encoded sRGB boundary for previews, prints and lab re-export. The default
+// path is unchanged. `in` and `out` may alias (the lab samples in place).
+inline void sample(const Cube& cube, const float in[3], float out[3]) {
+    float converted[3];
+    if (cube.input) {
+        float linear[3];
+        for (int c=0; c<3; ++c) linear[c] = srgb_curve().decode(in[c]);
+        encode_input(cube.input, linear, converted);
+        in = converted;
+    }
+    lookup_table(cube, in, out);
+    if (cube.output) for (int c=0; c<3; ++c) {
+        const float y = std::clamp(out[c], 0.f, 1.f);
+        const float x = cube.output == 1 ? (y < .081f ? y/4.5f : std::pow((y+.099f)/1.099f, 1.f/.45f)) :
+                        cube.output == 2 ? std::pow(y, 2.4f) : y;
+        out[c] = srgb_curve().encode(x);
+    }
 }
 
 // Row-major linear sRGB -> linear `space`, for a space output_color_space() knows.

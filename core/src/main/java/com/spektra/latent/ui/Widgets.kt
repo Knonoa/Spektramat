@@ -1,5 +1,6 @@
 package com.spektra.latent.ui
 
+import com.spektra.latent.integration.FilinControl
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -94,6 +95,7 @@ fun Btn(
     icon: Glyph? = null,
     enabled: Boolean = true,
 ) {
+    FilinControl(text, enabled) { onClick() }
     val shape = RoundedCornerShape(50)
     val ink = when (kind) {
         BtnKind.Key -> Ink.AmberInk
@@ -174,6 +176,7 @@ fun IconButton(
     on: Boolean = false,
     size: Dp = 44.dp,
 ) {
+    FilinControl(label, enabled, "icon", on) { onClick() }
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val k by animateFloatAsState(if (pressed && enabled) 1f else 0f, tween(if (pressed) 80 else 300, easing = Motion.Ease), label = "icon")
@@ -200,6 +203,7 @@ fun IconButton(
 /** A free-standing round glass button: flip the camera, record. */
 @Composable
 fun Orb(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable () -> Unit) {
+    FilinControl(label, enabled, "icon") { onClick() }
     Box(
         modifier
             .size(48.dp)

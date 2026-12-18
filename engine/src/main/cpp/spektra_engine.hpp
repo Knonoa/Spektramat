@@ -103,6 +103,15 @@ struct SpectralInputParams {
     float gamut_knee[3] = {0.0f, 1.0f, 6.0f};
 };
 
+// Opt-in spatial finish for LUT photographs only. Never inherit the spectral
+// controls (which default to on) or a LUT's own sidecar grain when enabled.
+struct LutTextureParams {
+    bool enabled = false;
+    float grain = 0.f, halation = 0.f, paper = 0.f;
+
+    bool active() const { return enabled && (grain > 0.f || halation > 0.f || paper > 0.f); }
+};
+
 struct RenderParams {
     std::string film_stock = "kodak_portra_400";
     std::string print_stock = "kodak_portra_endura";
@@ -181,6 +190,7 @@ struct RenderParams {
     // than the input -- ask render_output_size() for it.
     OverscanParams overscan;
     DateImprintParams date;
+    LutTextureParams lut_texture;
 };
 
 // The size render() writes for a w x h input: the input's own, or with Film
@@ -200,6 +210,8 @@ public:
     // `fonts` (optional, borrowed): the edge print's faces; without them the
     // edge print's lettering is left out and every other mark still prints.
     Engine(const EngineData& data, const Cam16Setup& cam16, const FontLib* fonts = nullptr);
+    // Lab-only: one borrowed, unpublished draft for this engine's lifetime.
+    Engine(const EngineData& data, const Cam16Setup& cam16, const FilmProfile& draft);
     ~Engine();
 
     // Renders linear-sRGB float RGB (interleaved, w*h*3) into RGBA8 sRGB,

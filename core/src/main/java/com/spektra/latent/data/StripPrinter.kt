@@ -207,7 +207,7 @@ internal object StripArt {
             available / (stamp.lines.size * 1.18f))
         val brightness = ((stamp.back.brightness + 2f) / 10f).coerceIn(0f, 1f)
         p.color = if (negative) Color.rgb(253, 184, 107) else Color.rgb(255, 157, 78)
-        p.alpha = (105 + 150 * brightness).toInt()
+        p.alpha = ((105 + 150 * brightness) * stamp.back.opacity.coerceIn(0f, 100f) / 100f).toInt()
         stamp.lines.forEachIndexed { i, text ->
             val lcd = stamp.back.face == "lcd" && text.all { it.isDigit() || it in " :'" }
             val top = i * h * 1.18f

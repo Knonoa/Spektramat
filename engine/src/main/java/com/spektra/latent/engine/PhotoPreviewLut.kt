@@ -33,9 +33,17 @@ class PhotoPreviewLut private constructor(private val id: Long, val size: Int, v
     }
 
     companion object {
-        const val SHAPER_SCALE = 16f
-        const val SHAPER_LOG_RANGE = 12f
-        const val SHAPER_GLSL = "(vec3(0.5) + 0.5 * sign(linear) * (log2(vec3(0.0625) + abs(linear)) + 4.0) / 12.0)"
+        const val SHAPER_ID = "photo-signed-log-v2"
+        // Keep the breakpoints and node positions in sync with lt_photo_preview.hpp.
+        const val SHAPER_GLSL = """
+vec3 photo_shape(vec3 linear) {
+    vec3 t = log2(vec3(1.0) + 63.0 * abs(linear));
+    vec3 neg = min(t, 5.0) * (6.0 / 5.0) + max(t - 5.0, 0.0) * (2.0 / 9.0);
+    vec3 pos = min(t, 6.0) * 2.5 + clamp(t - 6.0, 0.0, 5.0) * (7.0 / 5.0)
+             + max(t - 11.0, 0.0) * (2.0 / 3.0);
+    return (vec3(8.0) + mix(pos, -neg, lessThan(linear, vec3(0.0)))) / 32.0;
+}
+"""
         private val NO_REBATE = Rebate()
         private val displayMatrices = java.util.concurrent.ConcurrentHashMap<String, FloatArray>()
 
@@ -46,6 +54,7 @@ class PhotoPreviewLut private constructor(private val id: Long, val size: Int, v
             exposureEv = 0f, halation = false, halationAmount = 0f, scatter = 0f,
             grain = false, grainAmount = 0f, glare = false, glareAmount = 0f,
             sharpen = false, filmFormatMm = 35f, seed = 0L, rebate = NO_REBATE,
+            lutTexture = LutTexture.Default,
             model = order.model.copy(
                 autoExposure = false, printExposureCompensation = false,
                 cameraLensBlurUm = 0f, boostEv = 0f, dirDiffusionUm = 0f, dirTailUm = 0f,
@@ -72,8 +81,8 @@ class PhotoPreviewLut private constructor(private val id: Long, val size: Int, v
         /** Stable across app restarts: Rebate is deliberately not a data class
          * and its default toString contains an allocation identity. */
         fun cacheIdentity(order: PrintOrder): String = canonicalOrder(order).let {
-            listOf("photo-signed-log-v1", it.film, it.paper, it.scanFilm.toString(),
-                it.floats().joinToString(","), it.model.floats().joinToString(","),
+            listOf(SHAPER_ID, it.film, it.paper, it.scanFilm.toString(),
+                it.pointwiseFloats().joinToString(","), it.model.floats().joinToString(","),
                 it.model.outputColorSpace).joinToString("|")
         }
 
@@ -83,7 +92,7 @@ class PhotoPreviewLut private constructor(private val id: Long, val size: Int, v
             val id = Native.newVideoLut()
             try {
                 Native.bakePhotoPreviewLut(id, normalized.film, normalized.paper, normalized.scanFilm,
-                    normalized.floats(), normalized.model.floats(), normalized.model.outputColorSpace, size)?.let { throw IOException(it) }
+                    normalized.pointwiseFloats(), normalized.model.floats(), normalized.model.outputColorSpace, size)?.let { throw IOException(it) }
                 return PhotoPreviewLut(id, size, normalized.model.outputColorSpace)
             } catch (failure: Throwable) { Native.freeVideoLut(id); throw failure }
         }

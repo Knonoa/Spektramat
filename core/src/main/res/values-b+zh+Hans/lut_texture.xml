@@ -1,0 +1,15 @@
+<resources>
+    <string name="lut_texture_short">质感</string>
+    <string name="lut_texture_title">LUT 胶片质感</string>
+    <string name="lut_texture_fine">细腻</string>
+    <string name="lut_texture_classic">经典</string>
+    <string name="lut_texture_cinema">电影</string>
+    <string name="lut_texture_off">点预设即可开启，打开开关可沿用上次的参数。</string>
+    <string name="lut_texture_off_grain">当前使用 LUT 自带颗粒。点预设可开启质感，替代自带颗粒，不叠加。</string>
+    <string name="lut_texture_on">颗粒、光晕和印相柔度都调到 0，即为纯 LUT 色彩。</string>
+    <string name="lut_texture_on_grain">三项都调到 0 即为纯 LUT 色彩。关闭质感可恢复 LUT 自带颗粒。</string>
+    <string name="lut_texture_paper">印相柔度</string>
+    <string name="lut_texture_paper_hint">轻提暗部、柔化亮部过渡，不模拟特定相纸。</string>
+    <string name="lut_texture_strength">LUT 强度</string>
+    <string name="lut_texture_builtin_grain">LUT 自带颗粒</string>
+</resources>

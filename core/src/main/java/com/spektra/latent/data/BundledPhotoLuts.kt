@@ -63,7 +63,7 @@ internal object BundledPhotoLuts {
                     val json = JSONObject(context.assets.open("$DIRECTORY/manifest.json")
                         .bufferedReader().use { it.readText().removePrefix("\uFEFF") })
                     check(json.getInt("schema") == 1 && json.getString("type") == "float32-le" &&
-                        json.getString("shaper") == "photo-signed-log-v1")
+                        json.getString("shaper") == PhotoPreviewLut.SHAPER_ID)
                     val entries = json.getJSONArray("entries")
                     Index(json.getString("engineCacheKey"), json.getInt("size"), List(entries.length()) { i ->
                         val entry = entries.getJSONObject(i)

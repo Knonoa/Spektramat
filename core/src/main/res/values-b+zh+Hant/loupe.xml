@@ -1,0 +1,19 @@
+<resources>
+    <string name="loupe_entry">1:1 成片</string>
+    <string name="loupe_title">原尺寸成片校樣</string>
+    <string name="loupe_busy">正在沖印，請等佇列完成後再試。</string>
+    <string name="loupe_memory">可用記憶體不足，無法產生原尺寸校樣。可返回檢視縮圖校樣。</string>
+    <string name="loupe_raw">這張 RAW 只能讀取內嵌預覽，無法用於原尺寸校樣。</string>
+    <string name="loupe_failed">無法沖印原尺寸畫面，請檢查原片和疊加素材。</string>
+    <string name="loupe_retry">重試</string>
+    <string name="loupe_close">完成</string>
+    <string name="loupe_wip">按沖印參數處理原片，不會儲存副本。</string>
+    <string name="loupe_print">成片</string>
+    <string name="loupe_split">分割</string>
+    <string name="loupe_center">置中</string>
+    <string name="loupe_how">拖動平移 · 長按看原圖</string>
+    <string name="loupe_map">點按或拖曳定位檢視區域</string>
+    <string name="loupe_original">目前為原圖 · 拖動平移</string>
+    <string name="loupe_show">檢視 1:1</string>
+    <string name="loupe_zoom">檢視倍率 %1$d:1</string>
+</resources>

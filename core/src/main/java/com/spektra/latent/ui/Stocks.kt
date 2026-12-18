@@ -1,5 +1,6 @@
 package com.spektra.latent.ui
 
+import com.spektra.latent.integration.FilinControl
 import com.spektra.latent.i18n.localizedLabel
 
 import com.spektra.latent.i18n.tr
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -60,7 +60,10 @@ import com.spektra.latent.data.CreativeSource
 import com.spektra.latent.data.PhotoProxyStore
 import com.spektra.latent.data.PhotoLutCache
 import com.spektra.latent.gl.PhotoPreviewRenderer
+import com.spektra.latent.engine.Catalog
 import com.spektra.latent.engine.FilmEngine
+import com.spektra.latent.engine.LutTexture
+import com.spektra.latent.engine.PhotoPreviewLut
 import com.spektra.latent.model.Look
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -78,10 +81,14 @@ class Stock(val id: String, val name: String, val kind: String, val lut: Boolean
 const val LUT_KIND = "LUT"
 
 /** Every film the engine has, in its own order, then the LUT looks. */
-fun filmStocks(): List<Stock> = FilmEngine.catalog.stocks.map {
+fun filmStocks(): List<Stock> = filmStocks(FilmEngine.catalog)
+
+internal fun filmStocks(catalog: Catalog): List<Stock> = catalog.stocks.filterNot { it.archived }.map {
     Stock(it.id, it.name, if (it.lut) LUT_KIND else filmKind(it.positive, it.blackAndWhite, it.cine), it.lut)
 }
 
+private const val FAVORITE = "@favorite"
+private const val CUSTOM = "@custom"
 private val KINDS get() = listOf(Opt("", localizedLabel("全部")), Opt("彩色负片", localizedLabel("彩色负")), Opt("反转片", localizedLabel("反转片")), Opt("电影负片", localizedLabel("电影负")), Opt("黑白负片", localizedLabel("黑白负")), Opt(LUT_KIND, LUT_KIND))
 
 /**
@@ -102,49 +109,68 @@ fun StockRail(
     frame: Frame? = null,
     look: Look? = null,
     bleed: Dp = 0.dp,
-    previewToggle: Boolean = false,
+    cartridgeArt: Boolean = false,
 ) {
-    val films = items.isNotEmpty() && items.all { stock -> FilmEngine.catalog.stocks.any { it.id == stock.id } }
-    var kind by remember { mutableStateOf("") }
-    val visible = if (films && kind.isNotEmpty()) items.filter { it.kind == kind } else items
+    val catalog = FilmEngine.catalog
+    val films = items.isNotEmpty() && items.all { catalog.film(it.id) != null }
+    val custom = if (films) items.filter { catalog.film(it.id)?.custom == true }
+        .sortedByDescending { catalog.film(it.id)?.favorite == true } else emptyList()
+    val favorites = if (films) items.filter { catalog.film(it.id)?.favorite == true } else emptyList()
+    val kinds = buildList {
+        if (favorites.isNotEmpty()) add(Opt(FAVORITE, tr(R.string.lab_favorite)))
+        if (custom.isNotEmpty()) add(Opt(CUSTOM, tr(R.string.stock_mine)))
+        addAll(KINDS)
+    }
+    var kind by remember { mutableStateOf(if (custom.any { it.id == selected }) CUSTOM else "") }
+    val visible = when {
+        kind == FAVORITE -> favorites.ifEmpty { items }
+        kind == CUSTOM && custom.isNotEmpty() -> custom
+        kind == CUSTOM -> items
+        films && kind.isNotEmpty() -> items.filter { it.kind == kind }
+        else -> items
+    }
     val context = LocalContext.current
-    val preferences = remember(context) { context.getSharedPreferences("appearance", 0) }
-    var samplesEnabled by remember { mutableStateOf(preferences.getBoolean("filmPickerPreview", true)) }
-    val canPreview = frame != null && look != null
-    val pictured = canPreview && (!films || !previewToggle || samplesEnabled)
+    val pictured = frame != null && look != null && !cartridgeArt
     // No renderer, proxy acquisition, cube generation or sample jobs in artwork mode.
     val renderer = remember(context, pictured) { if (pictured) PhotoPreviewRenderer(context) else null }
     DisposableEffect(renderer) { onDispose { renderer?.release() } }
     Column(modifier) {
         if (films) {
-            if (canPreview && previewToggle) {
-                Row(
-                    Modifier.fillMaxWidth().padding(bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Txt(tr(R.string.ui_0260), Type.label, Modifier.weight(1f), color = Ink.GlassDim)
-                    Toggle(samplesEnabled, {
-                        samplesEnabled = it
-                        preferences.edit().putBoolean("filmPickerPreview", it).apply()
-                    }, tr(R.string.ui_0261))
-                }
-            }
             val fontScale = LocalDensity.current.fontScale
+            val itemWidth = if (kinds.maxOf { it.label.length } <= 3) 46.dp else 82.dp
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                if (maxWidth >= 300.dp * fontScale) {
-                    Seg(KINDS, kind, { kind = it }, Modifier.fillMaxWidth(), style = SegStyle.Small, block = true)
+                if (maxWidth >= 8.dp + itemWidth * kinds.size * fontScale.coerceAtLeast(1f)) {
+                    Seg(kinds, kind, { kind = it }, Modifier.fillMaxWidth(), style = SegStyle.StockFilter, block = true)
                 } else {
+                    // Let short labels share the row with longer ones before scrolling.
+                    // This keeps both Favorites and LUT reachable on a typical phone.
                     Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                        Seg(KINDS, kind, { kind = it }, style = SegStyle.Small)
+                        Seg(kinds, kind, { kind = it }, style = SegStyle.StockFilter, minItem = 40.dp)
                     }
                 }
             }
-            Gap(height = 12.dp)
+            Gap(height = 8.dp)
         }
         // open on the chosen one
         val start = visible.indexOfFirst { it.id == selected }.coerceAtLeast(0)
         val list = rememberLazyListState(initialFirstVisibleItemIndex = start)
-        LaunchedEffect(kind) { list.scrollToItem(visible.indexOfFirst { it.id == selected }.coerceAtLeast(0)) }
+        LaunchedEffect(selected, items.size, favorites.isEmpty()) {
+            if ((kind == CUSTOM && custom.isEmpty()) || (kind == FAVORITE && favorites.isEmpty())) kind = ""
+            else if (visible.none { it.id == selected } && items.any { it.id == selected }) {
+                kind = if (custom.any { it.id == selected }) CUSTOM else ""
+            }
+        }
+        LaunchedEffect(kind, selected, items) {
+            val index = visible.indexOfFirst { it.id == selected }
+            if (index < 0 || list.layoutInfo.visibleItemsInfo.none { it.index == index }) list.scrollToItem(index.coerceAtLeast(0))
+        }
+        // A LazyRow only composes visible tiles. Advertise the entire filtered list
+        // to the assistant, including a newly imported stock beyond the viewport.
+        if (com.spektra.latent.integration.LocalFilinActions.current != null) {
+            for (stock in visible) androidx.compose.runtime.key(stock.id) {
+                FilinControl(stock.name, type = "choice", state = stock.id == selected, target = stock.id) { onPick(stock.id) }
+            }
+        }
         val accent = Ink.Accent
         LazyRow(
             Modifier.layoutBleed(bleed).fillMaxWidth(),
@@ -153,29 +179,33 @@ fun StockRail(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(visible, key = { it.id }) { s ->
+                val tile = if (films) 84.dp else 92.dp
                 val on = s.id == selected
                 Column(
                     Modifier
-                        .width(92.dp)
+                        .width(tile)
                         .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.RadioButton) { onPick(s.id) }
                         .semantics { this.selected = on }
                         .drawBehind {
                             if (on) drawRect(accent, Offset(0f, size.height - 2.dp.toPx()), Size(size.width, 2.dp.toPx()))
                         }
-                        .padding(bottom = 7.dp),
+                        .padding(bottom = 5.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     // a LUT look is marked in the corner of its tile, with a sample or without one
-                    if (pictured) Box(Modifier.size(92.dp)) {
+                    if (pictured) Box(Modifier.size(tile)) {
                         StockSample(s, films, frame!!, look!!, renderer!!, Modifier.matchParentSize())
                         if (s.lut) LutMark(Modifier.align(Alignment.BottomEnd))
-                    } else if (films && previewToggle && !s.lut) FilmCartridge(s, Modifier.size(92.dp))
-                    else if (s.lut) Box(Modifier.size(92.dp).lutTile()) { LutMark(Modifier.align(Alignment.BottomEnd)) }
+                    } else if (films && cartridgeArt && !s.lut) FilmCartridge(s, Modifier.size(tile))
+                    else if (s.lut) Box(Modifier.size(tile).lutTile()) { LutMark(Modifier.align(Alignment.BottomEnd)) }
+                    val own = catalog.film(s.id)?.custom == true
                     Txt(
-                        shortName(s.name), Type.film.copy(fontSize = 11.sp, letterSpacing = .04.em, lineHeight = 14.3.sp),
+                        (if (films && catalog.film(s.id)?.favorite == true) "★ " else "") + (if (own) s.name else shortName(s.name)),
+                        Type.film.copy(fontSize = 11.sp, letterSpacing = .04.em, lineHeight = 14.3.sp),
                         Modifier.heightIn(min = 28.6.dp), color = if (on) Ink.GlassText else Ink.GlassDim, maxLines = 2,
                     )
-                    Txt(localizedLabel(s.kind), Type.micro.copy(lineHeight = 14.sp), color = Ink.Faint)
+                    Txt(if (own) tr(if (s.lut) R.string.stock_my_lut else R.string.stock_my_film) else localizedLabel(s.kind),
+                        Type.micro.copy(lineHeight = 14.sp), color = if (own) Ink.Accent else Ink.Faint)
                 }
             }
         }
@@ -212,13 +242,12 @@ private val sampleQueue = Semaphore(1)
 @Composable
 private fun StockSample(stock: Stock, film: Boolean, frame: Frame, look: Look, renderer: PhotoPreviewRenderer, modifier: Modifier) {
     val context = LocalContext.current
-    val candidate =
-        if (film) look.withFilm(stock.id).copy(edge = look.edge.copy(on = false), date = look.date.copy(on = false))
-        else look.copy(
-            paper = if (stock.id == SCAN) look.paper else stock.id, scan = stock.id == SCAN,
-            edge = look.edge.copy(on = false), date = look.date.copy(on = false),
-        )
-    val key = "lut-v1-${frame.id}-${frame.file.length()}-${frame.file.lastModified()}-${candidate.hashCode()}-${FilmEngine.renderCacheKey}"
+    // These tiny swatches preview the colour transform, not spatial effects.
+    val base = look.copy(edge = look.edge.copy(on = false), date = look.date.copy(on = false), lutTexture = LutTexture.Default)
+    val candidate = if (film) base.withFilm(stock.id) else base.copy(
+        paper = if (stock.id == SCAN) look.paper else stock.id, scan = stock.id == SCAN,
+    )
+    val key = "${PhotoPreviewLut.SHAPER_ID}-${frame.id}-${frame.file.length()}-${frame.file.lastModified()}-${candidate.hashCode()}-${FilmEngine.renderCacheKey}"
     var image by remember(key) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(key) {
         var pending: android.graphics.Bitmap? = null
@@ -242,7 +271,7 @@ private fun StockSample(stock: Stock, film: Boolean, frame: Frame, look: Look, r
                         pending = bitmap
                         currentCoroutineContext().ensureActive()
                         try {
-                            file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }
+                            file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }
                         } catch (_: java.io.IOException) { /* a display cache is disposable */ }
                         bitmap.asImageBitmap()
                     }

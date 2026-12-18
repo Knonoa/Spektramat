@@ -1,0 +1,7 @@
+<resources>
+    <string name="proof_source">Source edits</string>
+    <string name="proof_print">Print preview</string>
+    <string name="proof_running">Proofing…</string>
+    <string name="proof_retry">Proof failed · Retry</string>
+    <string name="proof_warning_failed">Highlight check unavailable</string>
+</resources>

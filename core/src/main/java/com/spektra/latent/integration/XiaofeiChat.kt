@@ -52,7 +52,7 @@ internal fun thinkingLevels(provider: Provider) = thinkingLevels.filter { (id, _
 
 @Composable
 internal fun XiaofeiChat(host: Integrations, store: ProviderStore, configured: MutableState<ProviderConfig>, modifier: Modifier = Modifier,
-    openProvider: () -> Unit, navigation: (() -> Unit)? = null) {
+    openProvider: () -> Unit, navigation: (() -> Unit)? = null, dismiss: (() -> Unit)? = null) {
     val progress by host.filin.view.collectAsStateWithLifecycle()
     val loaded by host.filin.loaded.collectAsStateWithLifecycle()
     val session by host.filin.session.collectAsStateWithLifecycle()
@@ -62,7 +62,32 @@ internal fun XiaofeiChat(host: Integrations, store: ProviderStore, configured: M
     val pending by host.approval.collectAsStateWithLifecycle()
     val shell = LocalShell.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var draft by remember(session) { mutableStateOf("") }
+    val windows = LocalFilinWindows.current
+    // Reparenting the assistant into a dialog must not throw away unsent text.
+    var draft by remember(session, windows) { windows?.draftFor(session) ?: mutableStateOf("") }
+    val page by host.place.collectAsStateWithLifecycle()
+    val suggestions = when (windows?.top?.name) {
+        "newsroom" -> listOf(R.string.filin_news_copy, R.string.filin_news_pick, R.string.filin_news_preview)
+        "sync", "batch_proof" -> listOf(R.string.filin_sync_check, R.string.filin_sync_stamp, R.string.filin_sync_compare)
+        "motion_photo", "detail_proof" -> listOf(R.string.filin_help_here, R.string.ui_0086)
+        else -> when (page) {
+            "library" -> when (host.pageDetails?.invoke()?.optString("tab")) {
+                "projects" -> if (windows?.top?.selection?.ids?.isNotEmpty() == true)
+                    listOf(R.string.filin_color_style, R.string.filin_project_batch, R.string.filin_sync_check)
+                else listOf(R.string.filin_project_picks, R.string.filin_project_batch, R.string.ui_0085)
+                "album" -> listOf(R.string.filin_help_here, R.string.ui_0085)
+                else -> if (host.currentPhoto?.invoke() != null)
+                    listOf(R.string.ui_0086, R.string.filin_bench_color, R.string.filin_bench_version)
+                else listOf(R.string.filin_help_here, R.string.ui_0085)
+            }
+            "camera" -> listOf(R.string.filin_camera_status, R.string.filin_help_here)
+            "monitor" -> listOf(R.string.filin_monitor_status, R.string.filin_help_here)
+            "table" -> listOf(R.string.filin_table_help, R.string.filin_help_here)
+            "prints" -> listOf(R.string.ui_0087, R.string.filin_help_here)
+            "settings", "updates" -> listOf(R.string.filin_help_here, R.string.ui_0087)
+            else -> listOf(R.string.ui_0085, R.string.ui_0086, R.string.ui_0087)
+        }
+    }.map { tr(it) }
     var models by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(false) }
     var shortcuts by remember { mutableStateOf(false) }
@@ -87,18 +112,35 @@ internal fun XiaofeiChat(host: Integrations, store: ProviderStore, configured: M
     BoxWithConstraints(modifier.then(if (navigation != null) Modifier.windowInsetsPadding(
         WindowInsets.ime.union(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) else Modifier)) {
         val compact = maxHeight < 280.dp
+        // A landscape IME can leave less than 150 dp for the entire page.
+        // Reserve one line for the reply instead of spending it on padding.
+        val tight = keyboardVisible && maxHeight < 190.dp
+        // Keep the header still when the keyboard opens. In a wide phone
+        // window use the top gap for text, not the status bar or touch targets.
+        val lift = if (navigation != null && maxWidth >= 600.dp && LocalScale.current == Scale.Phone) 8.dp else 0.dp
         Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Ink.Bg3, Ink.Bg)))
             .padding(start = 12.dp + if (navigation != null) leftInset() else 0.dp,
                 end = 12.dp + if (navigation != null) rightInset() else 0.dp,
-                top = (if (navigation != null) topInset() else GAP + 64.dp) - if (compact) 10.dp else 0.dp,
-                bottom = 8.dp)) {
+                top = (if (navigation != null) topInset() - lift else GAP + 64.dp) - if (tight) 12.dp else if (compact) 10.dp else 0.dp,
+                bottom = if (tight) 0.dp else 8.dp)) {
             LazyColumn(Modifier.weight(1f).fillMaxWidth().clipToBounds().onSizeChanged { messageHeight = it.height }, state = list, verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 20.dp),
                 contentPadding = PaddingValues(top = if (compact) 0.dp else 22.dp, bottom = if (compact) 0.dp else 12.dp)) {
+                if (progress.lines.isEmpty() && !progress.running && !compact && draft.isBlank()) item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Txt(tr(R.string.filin_ideas), Type.label, color = Ink.Dim)
+                        suggestions.forEach { text ->
+                            Btn(text, { draft = text }, size = BtnSize.Small)
+                        }
+                        if (enabled && config.key.isBlank()) {
+                            Btn(tr(R.string.filin_connect), openProvider, kind = BtnKind.Key, size = BtnSize.Small)
+                        }
+                    }
+                }
                 items(progress.lines) { line ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (line.mine) Arrangement.End else Arrangement.Start) {
                         Column(Modifier.fillMaxWidth(if (line.mine) .88f else 1f)
                             .background(if (line.mine) Ink.CardHi else Color.Transparent, RoundedCornerShape(20.dp))
-                            .padding(if (line.mine) 14.dp else 4.dp)) {
+                            .padding(if (line.mine) 14.dp else if (tight) 0.dp else 4.dp)) {
                             if (line.mine) SelectionContainer { Txt(line.text, Type.body, maxLines = Int.MAX_VALUE) }
                             else MarkdownMessage(line.text)
                         }
@@ -127,7 +169,7 @@ internal fun XiaofeiChat(host: Integrations, store: ProviderStore, configured: M
                 Btn(tr(R.string.ui_0077), host.filin::stop, size = BtnSize.Small)
             }
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Ink.CardHi)
-                .border(1.dp, Ink.Line, RoundedCornerShape(28.dp)).padding(5.dp), verticalAlignment = Alignment.Bottom) {
+                .border(1.dp, Ink.Line, RoundedCornerShape(28.dp)).padding(horizontal = 5.dp, vertical = if (tight) 6.dp else 5.dp), verticalAlignment = Alignment.Bottom) {
                 ChatIcon(Glyph.Plus, tr(R.string.ui_0078), { shortcuts = true }, compact = compact)
                 val placeholder = when {
                     !enabled -> tr(R.string.ui_0079)
@@ -145,8 +187,8 @@ internal fun XiaofeiChat(host: Integrations, store: ProviderStore, configured: M
             }
         }
         ChatTopBar(title, config.model, progress.running,
-            progress.phase == FilinPhase.ApprovalNeeded, editable, navigation != null,
-            openHistory = { history = true }, openModels = { models = true })
+            progress.phase == FilinPhase.ApprovalNeeded, editable, navigation != null, Modifier.offset(y = -lift),
+            openHistory = { history = true }, openModels = { models = true }, dismiss = dismiss)
         if (history) {
             BackHandler { history = false }
             Box(Modifier.fillMaxSize().background(Ink.Scrim).clickable { history = false })
@@ -156,7 +198,7 @@ internal fun XiaofeiChat(host: Integrations, store: ProviderStore, configured: M
     }
     ModelPicker(models, { models = false }, store, configured, openProvider)
     Sheet(shortcuts, { shortcuts = false }, title = tr(R.string.ui_0078)) {
-        listOf(tr(R.string.ui_0085), tr(R.string.ui_0086), tr(R.string.ui_0087)).forEach { text ->
+        suggestions.forEach { text ->
             Btn(text, { draft = text; shortcuts = false }, Modifier.fillMaxWidth().padding(bottom = 8.dp), size = BtnSize.Small)
         }
     }
@@ -165,9 +207,9 @@ internal fun XiaofeiChat(host: Integrations, store: ProviderStore, configured: M
 /** The page shares the app's navigation capsule; the floating chat keeps just its two selectors. */
 @Composable
 private fun ChatTopBar(title: String, model: String, running: Boolean, awaitingApproval: Boolean,
-    editable: Boolean, fullPage: Boolean, openHistory: () -> Unit, openModels: () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val available = (maxWidth - GAP * 2 - (if (fullPage) leftInset() + rightInset() else 0.dp)).coerceAtLeast(0.dp)
+    editable: Boolean, fullPage: Boolean, modifier: Modifier, openHistory: () -> Unit, openModels: () -> Unit, dismiss: (() -> Unit)?) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val available = (maxWidth - GAP * 2 - (if (fullPage) leftInset() + rightInset() else if (dismiss != null) 50.dp else 0.dp)).coerceAtLeast(0.dp)
         val modelCapsuleWidth = ((available - 8.dp) * .48f).coerceAtMost(280.dp)
         val modelWidth = (modelCapsuleWidth - 10.dp).coerceAtLeast(0.dp)
         val titleWidth = (available - modelCapsuleWidth - 8.dp - (if (fullPage) 57.dp else 12.dp)).coerceAtLeast(0.dp).coerceAtMost(320.dp)
@@ -197,6 +239,7 @@ private fun ChatTopBar(title: String, model: String, running: Boolean, awaitingA
             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.glass(27.dp, shadow = false).height(54.dp).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) { conversation() }
             Box(Modifier.glass(27.dp, shadow = false).height(54.dp).padding(horizontal = 5.dp), contentAlignment = Alignment.Center) { modelSelector() }
+            if (dismiss != null) IconButton(Glyph.Close, tr(R.string.ui_0216), dismiss, size = 44.dp)
         }
     }
 }
@@ -321,6 +364,6 @@ internal fun MarkdownMessage(text: String) {
     val context = LocalContext.current
     val renderer = remember(context) { Markwon.builder(context).usePlugin(TablePlugin.create(context)).usePlugin(StrikethroughPlugin.create()).build() }
     val color = Ink.Text.toArgb()
-    AndroidView(factory = { TextView(it).apply { textSize = 15f; setTextIsSelectable(true); setLineSpacing(0f, 1.3f) } },
+    AndroidView(factory = { TextView(it).apply { textSize = 15f; includeFontPadding = false; setTextIsSelectable(true); setLineSpacing(0f, 1.3f) } },
         modifier = Modifier.fillMaxWidth(), update = { it.setTextColor(color); renderer.setMarkdown(it, text) })
 }

@@ -1,0 +1,7 @@
+<resources>
+    <string name="proof_source">原片校正</string>
+    <string name="proof_print">成片预览</string>
+    <string name="proof_running">正在校样…</string>
+    <string name="proof_retry">校样失败 · 点按重试</string>
+    <string name="proof_warning_failed">暂时无法检查高光</string>
+</resources>

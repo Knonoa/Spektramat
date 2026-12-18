@@ -41,10 +41,7 @@ internal object HighlightCheck {
         val jpegMatrix = if (format == PrintFormat.JPEG && model.outputColorSpace != "sRGB")
             PhotoPreviewLut.displayMatrix(model.outputColorSpace) else null
         val alpha = if (drawMask) IntArray(w * h) else null
-        val area = if (gate.size > 4) floatArrayOf(
-            gate.indices.filter { it % 2 == 0 }.minOf { gate[it] }, gate.indices.filter { it % 2 != 0 }.minOf { gate[it] },
-            gate.indices.filter { it % 2 == 0 }.maxOf { gate[it] }, gate.indices.filter { it % 2 != 0 }.maxOf { gate[it] },
-        ) else gate
+        val area = PictureRegion(gate, dates)
         var total = 0
         var near = 0
         var over = 0
@@ -54,7 +51,7 @@ internal object HighlightCheck {
             val py = (y + .5f) / h
             for (x in 0 until w) {
                 val px = (x + .5f) / w
-                if (!inside(area, 0, px, py) || inDates(dates, px, py)) continue
+                if (!area.contains(px, py)) continue
                 val i = y * w + x
                 val at = i * 3
                 val r = source[at]; val g = source[at + 1]; val b = source[at + 2]
@@ -78,10 +75,4 @@ internal object HighlightCheck {
     }
 
     private fun rgbRow(m: FloatArray, i: Int, r: Float, g: Float, b: Float) = m[i] * r + m[i + 1] * g + m[i + 2] * b
-    private fun inDates(bounds: FloatArray, x: Float, y: Float): Boolean {
-        for (i in 0 until bounds.size / 4) if (inside(bounds, i * 4, x, y)) return true
-        return false
-    }
-    private fun inside(bounds: FloatArray, i: Int, x: Float, y: Float) =
-        bounds.size < i + 4 || (x >= bounds[i] && x < bounds[i + 2] && y >= bounds[i + 1] && y < bounds[i + 3])
 }

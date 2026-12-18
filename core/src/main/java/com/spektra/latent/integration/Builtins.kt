@@ -50,7 +50,7 @@ internal fun PluginScope.tool(name: String, title: String, schema: JSONObject = 
     addTool(PluginTool(name, detail, schema, title, read, confirm, external, action))
 }
 private fun Frame.summary() = obj("id" to id, "name" to name, "projectId" to rollId,
-    "width" to width, "height" to height, "raw" to raw, "film" to look.film, "edited" to (revision > Frame.INITIAL_REVISION))
+    "width" to width, "height" to height, "raw" to raw, "film" to look.film, "edited" to edited, "pick" to pick.name, "rating" to rating)
 
 /** App-level plugin contributions; callbacks are set by the real page when it is visible. */
 internal suspend fun Integrations.installBuiltins(app: LatentApp) {
@@ -86,11 +86,14 @@ internal suspend fun Integrations.installBuiltins(app: LatentApp) {
     fun descriptor(page: String, label: String, order: Int, live: Boolean = false, bottom: Boolean = false) =
         Page(page, label, null, order = order, live = live, bottom = bottom) { LocalBuiltInPage.current?.invoke(page) }
     install(plugin("app", "导航") {
-        tool("pages", "列出页面", read = true) { out("current" to place.value, "pages" to JSONArray(plugins.value.flatMap { it.pages }.map { obj("id" to it.id, "title" to it.title) })) }
-        tool("open", "打开应用页面", Schema.obj("page" to Schema.string("先用 app__pages 查询 ID"), required = listOf("page"))) { host.open(it.require("page")); out("page" to it.require("page")) }
+        tool("pages", "列出页面和当前界面", read = true) { out("current" to place.value, "surface" to if (it.caller == Caller.INSIDE) surfaceState() else null, "pages" to JSONArray(plugins.value.flatMap { it.pages }.map { obj("id" to it.id, "title" to it.title) })) }
+        tool("open", "打开应用页面", Schema.obj("page" to Schema.string("先用 app__pages 查询 ID"), required = listOf("page"))) { requireBaseWindow(); host.open(it.require("page")); out("page" to it.require("page")) }
+        installUiTools(this@installBuiltins)
         tool("back", "返回上一页") { out("returned" to host.back()) }
         addPrompt(PluginPrompt("start", "从应用可用工具开始。") { listOf(PromptMessage(PromptRole.USER, "先查看 Spektramat 的当前页面和可用功能，再询问我想做什么。")) })
     })
+    installNewsroom()
+    installStudio()
     install(plugin("library", "片库和工作台", Capability.LIBRARY_READ, Capability.LIBRARY_WRITE) {
         addPage(descriptor("library", "冲印室", 30))
         tool("workspace", "读取工作台图片队列和当前图片", Schema.obj("offset" to Schema.integer("起始位置", 0),
@@ -106,19 +109,21 @@ internal suspend fun Integrations.installBuiltins(app: LatentApp) {
             val selected = queue.drop(offset).take(c.long("limit")?.toInt() ?: 6)
             if (selected.isEmpty()) out("total" to queue.size, "photos" to JSONArray()) else visuals.contact(selected, offset)
         }
-        tool("projects", "列出项目", read = true) { ToolResult.json(JSONArray(lib.rolls.value.take(100).map { obj("id" to it.id, "name" to it.name, "count" to it.frames.size) })) }
+        tool("projects", "列出项目", read = true) { ToolResult.json(JSONArray(lib.rolls.value.take(100).map { obj("id" to it.id, "name" to it.name, "count" to it.frames.size, "defaultFilm" to it.defaultFilm) })) }
         tool("photos", "列出照片", Schema.obj("project" to id, "offset" to Schema.integer("从第几条开始", 0), "limit" to Schema.integer("最多 60 条", 1, 60)), read = true) { c ->
             val all = c.long("project")?.let { project(it).frames } ?: lib.rolls.value.flatMap { it.frames }
             val offset = c.long("offset")?.coerceAtMost(all.size.toLong())?.toInt() ?: 0
             out("total" to all.size, "photos" to JSONArray(all.drop(offset).take(c.long("limit")?.toInt() ?: 30).map(Frame::summary)))
         }
         tool("open_photo", "在工作台打开照片", Schema.obj("id" to id, required = listOf("id"))) { c ->
+            requireBaseWindow()
             val f = frame(c.id()); checkNotNull(workbench) { "请先打开应用。" }(f.id); ToolResult.json(f.summary())
         }
         tool("remove_from_bench", "从工作台移除照片（保留文件）", Schema.obj("id" to id, required = listOf("id"))) { c ->
             val f = frame(c.id()); checkNotNull(removeBench) { "请先打开应用。" }(f.id); out("id" to f.id)
         }
         tool("pick_photos", "打开系统照片选择器", Schema.obj("table" to Schema.bool("导入到观片台"))) { c ->
+            requireBaseWindow()
             checkNotNull(requestPhotos) { "请先打开应用。" }(c.flag("table") == true); ToolResult.text("已打开选择器，请在手机上选择照片。")
         }
         tool("create_project", "创建项目", Schema.obj("name" to Schema.string(), required = listOf("name"))) { c -> out("id" to lib.createProject(c.require("name").take(100))) }
@@ -126,7 +131,9 @@ internal suspend fun Integrations.installBuiltins(app: LatentApp) {
             val r = project(c.id()); lib.renameRoll(r.id, c.require("name").take(100)); out("id" to r.id)
         }
         tool("move_photos", "将照片移入项目", Schema.obj("project" to id, ids, required = listOf("project", "ids"))) { c ->
-            val r = project(c.requireLong("project")); val selected = selection(c); lib.moveToProject(selected.map { it.id }, r.id); out("count" to selected.size)
+            val r = project(c.requireLong("project"))
+            val selected = selection(c)
+            out("count" to lib.moveVerified(selected.associate { it.id to it.rollId }, r.id))
         }
         tool("remove_project", "从片库移除项目", Schema.obj("id" to id, "delete_files" to Schema.bool("为 true 时删除 App 管理的原片文件"), required = listOf("id")), confirm = true, detail = "移除项目；delete_files=true 会删除 App 管理的原片。需要手机确认。") { c ->
             val r = lib.removeProject(project(c.id()).id, c.flag("delete_files") == true)
@@ -149,7 +156,8 @@ internal suspend fun Integrations.installBuiltins(app: LatentApp) {
         tool("delete_photos", "从片库删除照片", Schema.obj(ids, required = listOf("ids")), confirm = true,
             detail = "从片库移除所选照片。App 管理的原片随之删除；仍被成片或别的照片共用的原片会保留。需要手机确认。") { c ->
             val selected = selection(c)
-            lib.delete(selected.map { it.id }); out("deleted" to selected.map { it.id })
+            val result = lib.removePhotos(selected.map { it.id }, null)
+            out("deleted" to selected.map { it.id }.filter { lib.frame(it) == null }, "failed" to result.failed, "unavailable" to result.unavailable)
         }
         tool("import", "把手机上的图片导入片库", Schema.obj("uris" to Schema.array(Schema.string("图片位置：/sdcard/Download/a.jpg 这样的路径，或 content:// 地址"),
             "要导入的图片，一次最多 60 张"), "project" to Schema.integer("导入到哪个项目；不填则归入当天的导入项目"), required = listOf("uris")),
@@ -249,7 +257,7 @@ internal suspend fun Integrations.installBuiltins(app: LatentApp) {
             val recipe = recipes.find(c.requireLong("recipe")) ?: error("配方不存在。")
             val roll = project(c.requireLong("project")); val frames = selection(c)
             require(frames.all { it.rollId == roll.id }) { "选中的照片必须属于同一个指定项目。" }
-            out("changed" to lib.applyRecipe(roll.id, frames.map { it.id }, recipe.look))
+            out("changed" to lib.applyRecipe(roll.id, frames.map { it.id }, recipe.look).size)
         }
         tool("delete", "删除配方", Schema.obj("id" to id, required = listOf("id")), confirm = true) { c ->
             require(recipes.find(c.id()) != null) { "配方不存在。" }; recipes.remove(c.id()); out("id" to c.id())

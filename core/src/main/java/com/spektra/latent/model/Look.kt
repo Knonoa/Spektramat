@@ -3,6 +3,7 @@ package com.spektra.latent.model
 import com.spektra.latent.i18n.localizedLabel
 
 import com.spektra.latent.engine.FilmEngine
+import com.spektra.latent.engine.LutTexture
 import com.spektra.latent.engine.PrintOrder
 import com.spektra.latent.engine.PhotoModel
 import com.spektra.latent.engine.Rebate
@@ -77,6 +78,8 @@ data class Look(
     val gradingBlending: Float = 50f,                // 0..100
     val vignette: Float = 0f,                        // -100..100, negative darkens the corners
     val model: PhotoModel = PhotoModel(),
+    /** Kept across stock changes, but dormant on material films. */
+    val lutTexture: LutTexture = LutTexture.Default,
 ) {
     /** Slides are not printed: the film itself is the picture. A negative can be looked at the same way. */
     val scanFilm: Boolean get() = scan || FilmEngine.catalog.film(film)?.positive == true
@@ -169,6 +172,7 @@ data class Look(
             WhitePoint.Expanded -> model.copy(scannerWhiteCorrection = true, scannerWhiteLevel = 1f, scannerFullWhiteExtension = true)
             null -> model
         },
+        lutTexture = lutTexture.clamped(),
     )
 
     /**
@@ -191,6 +195,14 @@ data class Look(
         return copy(film = id, paper = if (stock.positive || fits || stock.paper.isEmpty()) paper else stock.paper)
     }
 
+    /** Applying a reviewed table starts at its proof strength without any previous spatial texture.
+     * Browsing existing stocks with withFilm() intentionally retains those settings instead. */
+    internal fun withReviewedLut(id: String, strength: Float = 100f): Look {
+        val next = withFilm(id)
+        if (next.film != id || !next.lut) return this
+        return next.copy(lutIntensity = strength, lutTexture = lutTexture.copy(enabled = false))
+    }
+
     fun toJson(): JSONObject = JSONObject()
         .put("algorithmSchema", PhotoModel.SCHEMA).put("referenceCommit", PhotoModel.REFERENCE_COMMIT)
         .put("model", model.toJson())
@@ -210,6 +222,7 @@ data class Look(
         .put("mixer", array(mixer)).put("grading", array(grading))
         .put("gradingBalance", gradingBalance.toDouble()).put("gradingBlending", gradingBlending.toDouble())
         .put("vignette", vignette.toDouble())
+        .putOpt("lutTexture", lutTexture.toJsonOrNull())
 
     private fun array(values: List<Float>) = JSONArray().also { a -> values.forEach { a.put(it.toDouble()) } }
 
@@ -284,6 +297,7 @@ data class Look(
                 gradingBlending = f("gradingBlending", 50f, 0f, 100f),
                 vignette = f("vignette", 0f, -100f, 100f),
                 model = model,
+                lutTexture = LutTexture.fromJson(o.optJSONObject("lutTexture")),
             )
         }
     }

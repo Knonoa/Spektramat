@@ -10,7 +10,13 @@ internal object Native {
         System.loadLibrary("latent")
     }
 
-    external fun init(assets: AssetManager): String?
+    external fun init(assets: AssetManager, directory: String): String?
+    external fun validateCube(path: String): IntArray
+    external fun estimateSpectra(colors: FloatArray): FloatArray
+    external fun registerReference(stock: String, base: String, spectra: FloatArray, contrast: Float, chroma: Float, strength: Float, biasEv: Float)
+    external fun labPoints(stock: String, paper: String, scan: Boolean, model: FloatArray,
+        encoded: FloatArray, draft: FloatArray?): FloatArray
+    external fun verifyLabCube(path: String, samples: FloatArray): FloatArray
     external fun catalog(): String
 
     external fun isRaw(path: String): Boolean
@@ -33,6 +39,12 @@ internal object Native {
     external fun imageInfo(image: Long): IntArray
     external fun imagePixels(image: Long): ByteBuffer?
     external fun display(image: Long, out: Bitmap): String?
+    external fun displayRegion(image: Long, x: Int, y: Int, space: String, encoded: Boolean,
+                              matrix: FloatArray, out: Bitmap): String?
+    external fun cubeProof(image: Long, grade: FloatArray, exposureEv: Float, path: String, profile: Int,
+                           finish: FloatArray, finishTable: FloatArray, out: Bitmap): String?
+    external fun matchProof(image: Long, grade: FloatArray, exposureEv: Float, cube: ByteArray?, intensity: Float,
+                            finish: FloatArray, finishTable: FloatArray, out: Bitmap): String?
     external fun adjustPhoto(image: Long, grade: FloatArray, finish: FloatArray, finishTable: FloatArray, out: Bitmap): String?
     external fun meter(image: Long): Float
     external fun release(image: Long)

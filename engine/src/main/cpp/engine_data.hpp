@@ -11,7 +11,10 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <map>
+#include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace spk {
@@ -107,7 +110,23 @@ struct EngineData {
     std::vector<float> input_locus_xy;
     std::vector<double> input_oklch_l, input_oklch_h, input_oklch_cmax;
 
+    // Engine instances retain raw film pointers across frames. Never grow the
+    // baked vector, replace an existing profile or invalidate its address.
+    // Custom IDs are immutable; the material stock remains the base ID for
+    // the neutral filter database and the edge printer.
+    mutable std::mutex reference_mutex;
+    std::map<std::string, FilmProfile> reference_films;
+
+    void add_reference(const std::string& id, FilmProfile profile) {
+        std::lock_guard<std::mutex> lock(reference_mutex);
+        reference_films.try_emplace(id, std::move(profile));
+    }
     const FilmProfile* film(const std::string& stock) const {
+        if (stock.starts_with("ref:")) {
+            std::lock_guard<std::mutex> lock(reference_mutex);
+            const auto it = reference_films.find(stock);
+            return it == reference_films.end() ? nullptr : &it->second;
+        }
         for (auto& f : films) if (f.stock == stock) return &f;
         return nullptr;
     }

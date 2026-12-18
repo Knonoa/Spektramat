@@ -1,0 +1,20 @@
+<resources>
+    <string name="photo_picker_cancelled">已取消選圖，可重新選擇。</string>
+    <string name="photo_picker_unavailable">無法開啟選圖器，請重試。</string>
+    <string name="photo_import_stop">停止匯入</string>
+    <string name="photo_import_stopping">目前照片匯入後停止…</string>
+    <string name="photo_import_stopped">已停止匯入。成功 %1$d 張，剩餘 %2$d 張。</string>
+    <string name="photo_import_failed">匯入成功 %1$d 張，失敗 %2$d 張。重試只匯入失敗的照片。</string>
+    <string name="photo_sync_added">已匯入 %1$d 張，請核對選圖後繼續同步。</string>
+    <string name="photo_album_unavailable">無法讀取相簿。</string>
+    <string name="photo_style_missing">原風格已無法使用，請另選風格。</string>
+    <string name="photo_style_load_failed">專案風格載入失敗，請重試。</string>
+    <string name="photo_style_return">返回批次追色</string>
+    <string name="photo_style_selected">已選風格 · %1$s</string>
+    <string name="photo_style_previous">沿用上次參考圖</string>
+    <string name="photo_import_retry">重試匯入</string>
+    <string name="photo_import_missing">原專案已無法使用，請選擇其他專案。</string>
+    <string name="photo_import_destination">重試將匯入「%1$s」</string>
+    <string name="photo_import_daily">重試將按日期匯入</string>
+    <string name="photo_sync_unchecked">有差異但未勾選的設定 · %1$s</string>
+</resources>

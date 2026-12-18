@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.opengl.GLES30
 import com.spektra.latent.data.PhotoLutCache
+import com.spektra.latent.engine.FilmEngine
 import com.spektra.latent.engine.LinearImage
 import com.spektra.latent.engine.PhotoPreviewLut
 import com.spektra.latent.model.Look
@@ -33,9 +34,20 @@ class PhotoPreviewRenderer(context: Context) {
     fun render(source: LinearImage, identity: String, look: Look, cube: PhotoLutCache.Cube?,
                adjustmentsOnly: Boolean, maxEdge: Int): Bitmap {
         check(!released) { "Photo preview has been released" }
-        val scale = minOf(1.0, maxEdge.toDouble() / maxOf(source.width, source.height))
-        val width = (source.width * scale).toInt().coerceAtLeast(1)
-        val height = (source.height * scale).toInt().coerceAtLeast(1)
+        val filmCube = cube?.takeUnless { adjustmentsOnly }
+        val key = "$identity:${source.width}x${source.height}"
+        // Workbench proxies normally arrive at display size. For larger sources use
+        // the fallback's linear-light area average and dimension rounding, before grade.
+        return if (maxEdge in 1 until maxOf(source.width, source.height)) {
+            source.scaled(maxEdge).use { renderProxy(it, "$key@$maxEdge", look, filmCube) }
+        } else renderProxy(source, key, look, filmCube)
+    }
+
+    private fun renderProxy(source: LinearImage, identity: String, look: Look, cube: PhotoLutCache.Cube?): Bitmap {
+        val width = source.width
+        val height = source.height
+        // Only a film cube moves manual EV after the nonlinear scene corrections.
+        val grade = if (cube == null) look.grade(0f) else look.photoGrade()
         var failure: Throwable? = null
         val gpu = GlCore.await {
             try {
@@ -43,6 +55,7 @@ class PhotoPreviewRenderer(context: Context) {
                 check(GlCore.makeCurrent(null))
                 val p = program ?: Program(ShaderText.QUAD_VERTEX, ShaderText.photoProxyFragment(app)).also { program = it }
                 if (sourceKey != identity) {
+                    sourceKey = null
                     if (sourceTexture == 0) sourceTexture = newTexture(GLES30.GL_TEXTURE_2D, GLES30.GL_NEAREST)
                     bindUnit(Tex.SOURCE, GLES30.GL_TEXTURE_2D, sourceTexture)
                     GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 4)
@@ -52,6 +65,7 @@ class PhotoPreviewRenderer(context: Context) {
                     sourceKey = identity
                 }
                 if (cube != null && cubeKey != cube.key) {
+                    cubeKey = null
                     if (cubeTexture == 0) cubeTexture = newTexture(GLES30.GL_TEXTURE_3D, GLES30.GL_NEAREST)
                     bindUnit(Tex.SCAN, GLES30.GL_TEXTURE_3D, cubeTexture)
                     GLES30.glTexImage3D(GLES30.GL_TEXTURE_3D, 0, GLES30.GL_RGB32F, cube.size, cube.size, cube.size,
@@ -71,13 +85,12 @@ class PhotoPreviewRenderer(context: Context) {
                 GLES30.glDisable(GLES30.GL_BLEND)
                 p.use()
                 p.set("u_rect", -1f, -1f, 2f, 2f)
-                p.set("u_uv", 0f, 0f, 1f, 1f)
                 bindUnit(Tex.SOURCE, GLES30.GL_TEXTURE_2D, sourceTexture)
                 p.setInt("u_src", Tex.SOURCE)
-                p.setStruct("u_grade", ShaderText.GRADE, if (adjustmentsOnly) look.grade(0f) else look.photoGrade())
-                p.set("u_photo_ev", if (adjustmentsOnly) 1f else 2f.pow(look.exposure))
-                p.setInt("u_photo_film", if (!adjustmentsOnly && cube != null) 1 else 0)
-                val display = PhotoPreviewLut.displayMatrix(if (adjustmentsOnly || cube == null) "sRGB" else look.model.outputColorSpace)
+                p.setStruct("u_grade", ShaderText.GRADE, grade)
+                p.set("u_photo_ev", if (cube == null) 1f else 2f.pow(look.exposure))
+                p.setInt("u_photo_film", if (cube == null) 0 else 1)
+                val display = PhotoPreviewLut.displayMatrix(if (cube == null) "sRGB" else look.model.outputColorSpace)
                 p.set("u_photo_to_display_r", display[0], display[1], display[2])
                 p.set("u_photo_to_display_g", display[3], display[4], display[5])
                 p.set("u_photo_to_display_b", display[6], display[7], display[8])
@@ -102,11 +115,9 @@ class PhotoPreviewRenderer(context: Context) {
         check(!released) { "Photo preview has been released" }
         // The fallback samples the same small floating proxy and cube, never the full photo engine.
         com.spektra.latent.Journal.w("latent-photo-preview", "GPU unavailable, using proxy sampler", failure)
-        return source.scaled(maxEdge).use { small ->
-            if (adjustmentsOnly || cube == null) com.spektra.latent.engine.FilmEngine.adjustPhoto(small, look.grade(0f), look.finish(), look.finishTable())
-            else PhotoPreviewLut.fromBuffer(cube.size, cube.buffer(), look.model.outputColorSpace).use { lut ->
-                lut.render(small, look.photoGrade(), look.exposure, look.finish(), look.finishTable())
-            }
+        if (cube == null) return FilmEngine.adjustPhoto(source, grade, look.finish(), look.finishTable())
+        return PhotoPreviewLut.fromBuffer(cube.size, cube.buffer(), look.model.outputColorSpace).use { lut ->
+            lut.render(source, grade, look.exposure, look.finish(), look.finishTable())
         }
     }
 

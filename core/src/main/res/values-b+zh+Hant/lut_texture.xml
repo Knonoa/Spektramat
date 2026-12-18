@@ -1,0 +1,15 @@
+<resources>
+    <string name="lut_texture_short">質感</string>
+    <string name="lut_texture_title">LUT 膠片質感</string>
+    <string name="lut_texture_fine">細膩</string>
+    <string name="lut_texture_classic">經典</string>
+    <string name="lut_texture_cinema">電影</string>
+    <string name="lut_texture_off">點選預設即可開啟，打開開關可沿用上次的參數。</string>
+    <string name="lut_texture_off_grain">目前使用 LUT 內建顆粒。點選預設可開啟質感，取代內建顆粒，不疊加。</string>
+    <string name="lut_texture_on">顆粒、光暈和印相柔度都調到 0，即為純 LUT 色彩。</string>
+    <string name="lut_texture_on_grain">三項都調到 0 即為純 LUT 色彩。關閉質感可恢復 LUT 內建顆粒。</string>
+    <string name="lut_texture_paper">印相柔度</string>
+    <string name="lut_texture_paper_hint">輕提暗部、柔化亮部過渡，不模擬特定相紙。</string>
+    <string name="lut_texture_strength">LUT 強度</string>
+    <string name="lut_texture_builtin_grain">LUT 內建顆粒</string>
+</resources>

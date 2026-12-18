@@ -32,7 +32,10 @@ object PhotoLutCache {
 
     internal fun cacheDirectory(cacheDir: File) = File(cacheDir, "photo-luts-$VERSION")
 
-    fun ready(order: PrintOrder, size: Int): Cube? = synchronized(memory) { memory[key(order, size)] }
+    fun ready(order: PrintOrder, size: Int): Cube? {
+        val id = key(order, size)
+        return synchronized(memory) { memory[id] }
+    }
 
     suspend fun clearCache(context: Context) = withContext(Dispatchers.IO) {
         gate.withLock {
@@ -50,7 +53,15 @@ object PhotoLutCache {
         // Rebate is an identity wrapper, so PrintOrder.toString() is not a
         // stable key. Canonical pointwise fields are serialized explicitly.
         val text = "$VERSION|${FilmEngine.renderCacheKey}|$size|$normalized"
-        return MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
+        val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
+        // This is on every slider frame. Avoid creating a Formatter per byte.
+        val hex = "0123456789abcdef"
+        return buildString(digest.size * 2) {
+            for (byte in digest) {
+                val n = byte.toInt() and 255
+                append(hex[n ushr 4]); append(hex[n and 15])
+            }
+        }
     }
 
     suspend fun get(context: Context, order: PrintOrder, size: Int = SAMPLE_SIZE, interactive: Boolean = true): Cube = withContext(Dispatchers.Default) {

@@ -11,7 +11,9 @@ import com.spektra.latent.Journal
 import androidx.exifinterface.media.ExifInterface
 import com.spektra.latent.engine.DevelopCancelled
 import com.spektra.latent.engine.FilmEngine
+import com.spektra.latent.engine.LinearImage
 import com.spektra.latent.engine.PhotoPixels
+import com.spektra.latent.engine.Rebate
 import com.spektra.latent.engine.StageListener
 import com.spektra.latent.model.Look
 import com.spektra.latent.model.Shooting
@@ -45,7 +47,8 @@ object Printer {
     private const val TAG = "latent-print"
     const val STAGES = 5
     private val cancellationGuard = Any()
-    private var renderingOriginal = false
+    private val exportOwner = Any()
+    private var renderingOwner: Any? = null
 
     suspend fun print(
         context: Context,
@@ -63,34 +66,13 @@ object Printer {
         PrintStorage.renderGate.withLock {
             val exportContext = currentCoroutineContext()
             fun stopRequested(): Boolean { exportContext.ensureActive(); return shouldStop() }
-            if (stopRequested()) throw DevelopCancelled()
-            onStage(0)
-            val shooting = if (look.edge.on || look.date.on) Shooting.of(frame) else null
             val nativeFrameEdge = look.frameSize(frame.width, frame.height).max()
-            val decoded = Decoder.decode(frame.file, 0, look.lensShading, look.aspect)
-            val prepared = if (look.creative.active) {
-                decoded.use { CreativeSource(context).apply(it, look, 0) }
-            } else decoded
-            val order = look.photoOrder(seed = frame.id * 7919L + 1L, shooting = shooting, frameSeed = Library.frameSeed(frame), number = frame.number)
             var gate = floatArrayOf()
             var dates = floatArrayOf()
-            val print = prepared.use { original ->
-                if (stopRequested()) throw DevelopCancelled()
+            val print = developOriginal(context, frame, look, ::stopRequested, onStage) { original, rebate ->
                 if (checkHighlights) {
-                    gate = order.rebate.pictureGate(original.width, original.height)
-                    dates = order.rebate.dateBounds(original.width, original.height, look.formatUm / 1000f)
-                }
-                // the engine's grain and halation are sized on the film: the same frame, whatever the print's size
-                withNativeCancellation {
-                    if (stopRequested()) throw DevelopCancelled()
-                    FilmEngine.developFloat(
-                        original, look.photoGrade(),
-                        order,
-                        look.finish(), look.finishTable(),
-                        object : StageListener {
-                            override fun onStage(stage: Int) = onStage(stage)
-                        },
-                    )
+                    gate = rebate.pictureGate(original.width, original.height)
+                    dates = rebate.dateBounds(original.width, original.height, look.formatUm / 1000f)
                 }
             }
             try {
@@ -139,20 +121,57 @@ object Printer {
         }
     }
 
-    /** Called only while the caller owns the original render lane. */
-    internal fun <T> withNativeCancellation(render: () -> T): T {
-        synchronized(cancellationGuard) { renderingOriginal = true }
-        try { return render() }
-        finally { synchronized(cancellationGuard) { renderingOriginal = false } }
+    /**
+     * Shared by export and the read-only loupe. Caller holds PrintStorage.renderGate, runs on IO
+     * and owns the returned float buffer. Inspecting the input must not modify or retain it.
+     * Cropping before development would change pixel pitch, grain, halation and the film gate.
+     */
+    internal suspend fun developOriginal(
+        context: Context, frame: Frame, look: Look, shouldStop: () -> Boolean, onStage: (Int) -> Unit,
+        owner: Any = exportOwner, inspectSource: (LinearImage, Rebate) -> Unit,
+    ): PhotoPixels {
+        val job = currentCoroutineContext()
+        fun checkStop() { job.ensureActive(); if (shouldStop()) throw DevelopCancelled() }
+        checkStop()
+        onStage(0)
+        val shooting = if (look.edge.on || look.date.on) Shooting.of(frame) else null
+        val order = look.photoOrder(seed = frame.printSeed, shooting = shooting,
+            frameSeed = Library.frameSeed(frame), number = frame.number)
+        val decoded = Decoder.decode(frame.file, 0, look.lensShading, look.aspect)
+        val prepared = try {
+            checkStop()
+            inspectSource(decoded, order.rebate)
+            checkStop()
+            if (look.creative.active) decoded.use { CreativeSource(context).apply(it, look, 0) } else decoded
+        } catch (failure: Throwable) { decoded.close(); throw failure }
+        return prepared.use { original ->
+            withNativeCancellation(owner) {
+                checkStop()
+                FilmEngine.developFloat(original, look.photoGrade(), order, look.finish(), look.finishTable(),
+                    object : StageListener { override fun onStage(stage: Int) = onStage(stage) })
+            }
+        }
     }
 
-    // A print waiting for renderGate must not cancel a contact-sheet export
-    // that currently owns the same native lane. Decode/save use shouldStop.
-    fun cancel() = synchronized(cancellationGuard) { if (renderingOriginal) FilmEngine.cancelDevelop() }
+    /** The mutex serializes native PRINT work. A late cancel must never cross a lease boundary. */
+    internal fun <T> withNativeCancellation(owner: Any = exportOwner, render: () -> T): T {
+        synchronized(cancellationGuard) { renderingOwner = owner }
+        try { return render() }
+        finally { synchronized(cancellationGuard) { renderingOwner = null } }
+    }
+
+    fun cancel() = cancel(exportOwner)
+
+    internal fun cancel(owner: Any) = synchronized(cancellationGuard) {
+        if (renderingOwner === owner) FilmEngine.cancelDevelop()
+    }
 
     private fun fileName(frame: Frame, look: Look, format: PrintFormat): String {
         val base = frame.name.substringBeforeLast('.').ifBlank { "frame-${frame.number}" }
-        val film = look.film.substringAfter('_').replace('_', '-')
+        // Do not put a full model digest or an unbounded document name in an export filename.
+        val custom = FilmEngine.catalog.film(look.film)?.takeIf { it.custom }
+        val film = if (custom != null) custom.name.take(24) + "-" + custom.id.substringAfterLast(':').take(8)
+            else look.film.substringAfter('_').replace('_', '-')
         val stamp = System.currentTimeMillis().toString()
         val extension = format.extension
         return "${base}_${film}_$stamp.$extension".replace(Regex("[^\\w.\\-\\u4e00-\\u9fff]"), "_")

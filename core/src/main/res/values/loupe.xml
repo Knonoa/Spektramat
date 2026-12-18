@@ -1,0 +1,19 @@
+<resources>
+    <string name="loupe_entry">1:1 Proof</string>
+    <string name="loupe_title">Actual pixels · Print proof</string>
+    <string name="loupe_busy">Printing in progress. Try again when the queue clears.</string>
+    <string name="loupe_memory">Not enough free memory for a full-size proof. The screen preview is still available.</string>
+    <string name="loupe_raw">Only the embedded RAW preview is available. It cannot be used as a 1:1 proof.</string>
+    <string name="loupe_failed">Could not render the original. Check the photo and any exposure layers.</string>
+    <string name="loupe_retry">Retry</string>
+    <string name="loupe_close">Done</string>
+    <string name="loupe_wip">Rendering from the original. Nothing will be saved.</string>
+    <string name="loupe_print">Print</string>
+    <string name="loupe_split">Split</string>
+    <string name="loupe_center">Center</string>
+    <string name="loupe_how">Drag to pan · Hold for original</string>
+    <string name="loupe_map">Tap or drag to move the viewing area</string>
+    <string name="loupe_original">Original · Drag to pan</string>
+    <string name="loupe_show">View 1:1</string>
+    <string name="loupe_zoom">Zoom level %1$d:1</string>
+</resources>

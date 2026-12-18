@@ -112,7 +112,7 @@ inline SpectralInputSetup build_spectral_input(const EngineData& data,const Film
         p.adaptation_window&&!p.adaptation_surface&&p.spectral_gaussian_blur==0&&p.gamut_active&&
         p.gamut_algorithm=="xy"&&p.gamut_knee[0]==0&&p.gamut_knee[1]==1&&p.gamut_knee[2]==6;
     out.size=film.tc_size;
-    if(original) return out; // use the identical precomputed default table
+    if(original && !film.tc_lut.empty()) return out; // derived films must integrate their new sensitivity
     if(data.format_version<4||data.hanatos_spectra.empty()) throw std::string("runtime spectral settings require engine asset v4");
     const int nw=data.n_wl,L=data.hanatos_size; out.size=L;
     const auto& il=data.illuminants[film.ref_illu];

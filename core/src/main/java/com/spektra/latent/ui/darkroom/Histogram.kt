@@ -2,6 +2,7 @@ package com.spektra.latent.ui.darkroom
 
 import com.spektra.latent.i18n.tr
 import com.spektra.latent.R
+import com.spektra.latent.data.PictureRegion
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
@@ -30,7 +31,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -57,25 +58,15 @@ import kotlin.math.sqrt
 internal data class HistogramData(val bins: Array<IntArray>, val high: Float, val low: Float)
 
 /** Counts the displayed encoded RGB pixels, restricted to the engine's real picture gate. */
-internal fun measureHistogram(pixels: IntArray, width: Int, height: Int, gate: FloatArray): HistogramData {
+internal fun measureHistogram(pixels: IntArray, width: Int, height: Int, gate: FloatArray, dates: FloatArray = floatArrayOf()): HistogramData {
     val bins = Array(3) { IntArray(256) }
     var n = 0
     var high = 0
     var low = 0
-    fun inside(x: Float, y: Float): Boolean {
-        var sign = 0
-        for (i in 0..3) {
-            val j = (i + 1) % 4
-            val cross = (gate[j * 2] - gate[i * 2]) * (y - gate[i * 2 + 1]) - (gate[j * 2 + 1] - gate[i * 2 + 1]) * (x - gate[i * 2])
-            val s = if (cross > 0) 1 else if (cross < 0) -1 else 0
-            if (s != 0 && sign != 0 && s != sign) return false
-            if (s != 0) sign = s
-        }
-        return true
-    }
+    val area = PictureRegion(gate, dates)
     val stride = max(1, sqrt(width.toDouble() * height / 180000).toInt())
     for (y in 0 until height step stride) for (x in 0 until width step stride) {
-        if (!inside((x + .5f) / width, (y + .5f) / height)) continue
+        if (!area.contains((x + .5f) / width, (y + .5f) / height)) continue
         val p = pixels[y * width + x]
         val r = p ushr 16 and 255
         val g = p ushr 8 and 255
@@ -100,7 +91,7 @@ internal fun measureCurveHistogram(pixels: IntArray): Array<IntArray> {
     return bins
 }
 
-/** From one per cent of the picture on, a clipped end is marked in amber. */
+/** From one per cent of the picture on, a near-white or near-black end is marked in amber. */
 private const val CLIP_WARN = .01f
 
 private val TRACES = listOf(Color(255, 92, 80), Color(96, 214, 138), Color(92, 160, 255))
@@ -132,8 +123,8 @@ private fun soften(src: FloatArray): FloatArray = FloatArray(256) { k ->
  */
 @Composable
 internal fun Histogram(image: ImageBitmap, original: Boolean, gate: FloatArray, dateBounds: FloatArray, modifier: Modifier = Modifier, adjustedSource: Boolean = false) {
-    var data by remember { mutableStateOf<HistogramData?>(null) }
-    LaunchedEffect(image, gate) {
+    var data by remember(image, gate, dateBounds) { mutableStateOf<HistogramData?>(null) }
+    LaunchedEffect(image, gate, dateBounds) {
         kotlinx.coroutines.delay(100) // sample only the latest frame after a burst of slider events
         data = withContext(Dispatchers.Default) {
             val bitmap = image.asAndroidBitmap()
@@ -148,7 +139,7 @@ internal fun Histogram(image: ImageBitmap, original: Boolean, gate: FloatArray, 
             try {
                 val p = IntArray(srgb.width * srgb.height)
                 srgb.getPixels(p, 0, srgb.width, 0, 0, srgb.width, srgb.height)
-                measureHistogram(p, srgb.width, srgb.height, gate)
+                measureHistogram(p, srgb.width, srgb.height, gate, dateBounds)
             } finally {
                 srgb.recycle()
             }
@@ -157,10 +148,10 @@ internal fun Histogram(image: ImageBitmap, original: Boolean, gate: FloatArray, 
     val d = data ?: return
     val xs = gate.filterIndexed { i, _ -> i % 2 == 0 }
     val ys = gate.filterIndexed { i, _ -> i % 2 == 1 }
-    val left = xs.min().coerceIn(0f, 1f)
-    val right = xs.max().coerceIn(0f, 1f)
-    val top = ys.min().coerceIn(0f, 1f)
-    val bottom = ys.max().coerceIn(0f, 1f)
+    val left = (xs.minOrNull() ?: 0f).coerceIn(0f, 1f)
+    val right = (xs.maxOrNull() ?: 1f).coerceIn(0f, 1f)
+    val top = (ys.minOrNull() ?: 0f).coerceIn(0f, 1f)
+    val bottom = (ys.maxOrNull() ?: 1f).coerceIn(0f, 1f)
     fun pc(v: Float) = String.format(Locale.US, "%.1f%%", v * 100)
 
     BoxWithConstraints(modifier) {
@@ -173,10 +164,11 @@ internal fun Histogram(image: ImageBitmap, original: Boolean, gate: FloatArray, 
         if (gateH < 104.dp || w < 140.dp) return@BoxWithConstraints
         val h = (gateH * .32f).coerceIn(60.dp, 112.dp).coerceAtMost(gateH)
         val yTop = pictureH * bottom - h
-        // a date stamped where the histogram lies
-        val stamped = dateBounds.size == 4 && pictureH * dateBounds[3] > yTop && pictureH * dateBounds[1] < pictureH * bottom
+        val stamped = (0..dateBounds.size - 4 step 4).any { i ->
+            pictureH * dateBounds[i + 3] > yTop && pictureH * dateBounds[i + 1] < pictureH * bottom
+        }
         val narrow = w < 214.dp
-        val tight = w < 168.dp
+        val tight = w < 196.dp
         val ink = Ink.OnPhoto
         val shade = Color(8, 8, 10)
         val caption = Type.numMicro.copy(
@@ -200,16 +192,14 @@ internal fun Histogram(image: ImageBitmap, original: Boolean, gate: FloatArray, 
                     }
                     if (stamped) {
                         val pad = 3.dp.toPx()
-                        val hole = Rect(
-                            (dateBounds[0] - left) * pictureW.toPx() - pad, dateBounds[1] * pictureH.toPx() - yTop.toPx() - pad,
-                            (dateBounds[2] - left) * pictureW.toPx() + pad, dateBounds[3] * pictureH.toPx() - yTop.toPx() + pad,
-                        )
-                        val around = Path().apply {
-                            fillType = PathFillType.EvenOdd
-                            addRect(Rect(Offset.Zero, size))
-                            addRect(hole)
+                        val stamps = Path()
+                        for (i in 0..dateBounds.size - 4 step 4) {
+                            stamps.addRect(Rect(
+                                (dateBounds[i] - left) * pictureW.toPx() - pad, dateBounds[i + 1] * pictureH.toPx() - yTop.toPx() - pad,
+                                (dateBounds[i + 2] - left) * pictureW.toPx() + pad, dateBounds[i + 3] * pictureH.toPx() - yTop.toPx() + pad,
+                            ))
                         }
-                        clipPath(around) { paint() }
+                        clipPath(stamps, ClipOp.Difference) { paint() }
                     } else paint()
                 }
                 .padding(top = 10.dp),

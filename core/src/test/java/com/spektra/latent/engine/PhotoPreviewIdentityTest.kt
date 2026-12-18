@@ -18,6 +18,14 @@ class PhotoPreviewIdentityTest {
         assertEquals(PhotoPreviewLut.cacheIdentity(base), PhotoPreviewLut.cacheIdentity(order()))
     }
 
+    @Test fun lutTextureIsSpatialButLutIntensityChangesTheBakedTable() {
+        val base = order().copy(film = "lut:demo")
+        val textured = base.copy(lutTexture = LutTexture(enabled = true, grain = 87f, paper = 90f))
+        assertEquals(PhotoPreviewLut.canonicalOrder(base), PhotoPreviewLut.canonicalOrder(textured))
+        assertEquals(PhotoPreviewLut.cacheIdentity(base), PhotoPreviewLut.cacheIdentity(textured))
+        assertNotEquals(PhotoPreviewLut.cacheIdentity(base), PhotoPreviewLut.cacheIdentity(textured.copy(lutIntensity = .5f)))
+    }
+
     @Test fun whiteMappingAndCalibrationDensityArePartOfCubeIdentity() {
         val base = order()
         val key = PhotoPreviewLut.cacheIdentity(base)

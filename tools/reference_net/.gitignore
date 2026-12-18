@@ -1,0 +1,7 @@
+*.dll
+*.npz
+*.exp
+*.lib
+*.obj
+*.log
+__pycache__/

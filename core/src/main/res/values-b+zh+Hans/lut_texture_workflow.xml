@@ -1,0 +1,8 @@
+<resources>
+    <string name="lut_compare_hold">按住看纯 LUT</string>
+    <string name="lut_compare_pure">仅看 LUT</string>
+    <string name="lut_compare_failed">请重试</string>
+    <string name="lut_sync_only">仅同步 LUT 质感</string>
+    <string name="lut_sync_note">只同步质感开关、颗粒、光晕和印相柔度。保留每张的 LUT、强度和画幅，跳过非 LUT 照片。</string>
+    <string name="lut_sync_choose">请选用带 LUT 的照片作为来源，或关闭「仅同步 LUT 质感」。</string>
+</resources>

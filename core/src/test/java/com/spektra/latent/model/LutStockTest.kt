@@ -4,6 +4,7 @@ import com.spektra.latent.data.PhotoLutCache
 import com.spektra.latent.engine.Catalog
 import com.spektra.latent.engine.FilmEngine
 import com.spektra.latent.engine.FilmStock
+import com.spektra.latent.engine.LutTexture
 import com.spektra.latent.engine.PaperStock
 import com.spektra.latent.ui.filmStocks
 import com.spektra.latent.ui.darkroom.recipeLine
@@ -61,6 +62,19 @@ class LutStockTest {
         assertEquals(start, lut.withFilm(portra.id))
     }
 
+    @Test fun reviewedLutMatchesItsPreviewButKeepsPreviousTextureForReactivation() {
+        install(portra, sepia)
+        val old = Look(film = portra.id, exposure = .5f, lutIntensity = 75f,
+            edge = Edge(on = true), lutTexture = LutTexture(true, 33f, 47f, 63f))
+        val bare = old.withFilm(sepia.id).copy(lutIntensity = 100f, lutTexture = old.lutTexture.copy(enabled = false))
+        assertEquals(bare, old.withReviewedLut(sepia.id))
+        assertEquals(bare.copy(lutIntensity = 46f), old.withReviewedLut(sepia.id, 46f))
+        assertEquals(old, old.withReviewedLut("lut:gone"))
+        assertEquals(old, old.withReviewedLut(portra.id))
+        assertTrue("质感" in recipeLine(old.withFilm(sepia.id)))
+        assertFalse("质感" in recipeLine(bare))
+    }
+
     @Test fun aRecipeLineSaysLutAndOnlyWhatTheLookCarries() {
         install(sepia, portra)
         val line = recipeLine(Look(film = sepia.id, format = "6x6", edge = Edge(on = true), date = DateBack(on = true)))
@@ -103,11 +117,48 @@ class LutStockTest {
         assertEquals(1.5f, look.copy(grain = 150f).photoOrder(1L).grainAmount)
     }
 
-    @Test fun onlyALookWhoseSidecarSetsGrainHasAny() {
+    @Test fun switchingStocksRetainsTextureAndTheOriginalGrainAndHalationControls() {
+        val imported = sepia.copy(id = "lut:user:amber", name = "Amber")
+        install(portra, sepia, imported)
+        val texture = LutTexture(true, 120f, 75f, 33f)
+        val look = Look(film = sepia.id, grain = 150f, halation = 25f, lutTexture = texture)
+        val next = look.withFilm(imported.id)
+        assertEquals(imported.id, next.film)
+        assertEquals(texture, next.order(1L).lutTexture)
+        val material = next.withFilm(portra.id)
+        assertEquals(portra.id, material.film)
+        assertEquals(texture, material.lutTexture)
+        assertEquals(1.5f, material.photoOrder(1L).grainAmount, 0f)
+        assertEquals(.25f, material.photoOrder(1L).halationAmount, 0f)
+        assertEquals(look, material.withFilm(sepia.id))
+    }
+
+    @Test fun recipesPreserveEditedTextureEvenWhenSwitchedOff() {
+        install(portra, sepia)
+        val target = Look(exposure = 1.25f, lutTexture = LutTexture(enabled = true))
+        for (enabled in listOf(false, true)) {
+            val texture = LutTexture(enabled, 117.5f, 0f, 91f)
+            val source = Look(film = sepia.id, grain = 0f, lutTexture = texture)
+            val json = source.asRecipe().toJson()
+            assertEquals(117.5, json.getJSONObject("lutTexture").getDouble("grain"), 0.0)
+            val applied = target.withRecipe(Look.fromJson(json.toString()))
+            assertEquals(sepia.id, applied.film)
+            assertEquals(target.exposure, applied.exposure, 0f)
+            assertEquals(texture, applied.lutTexture)
+            assertEquals(texture, applied.photoOrder(1L).lutTexture)
+            assertFalse(applied.photoOrder(1L).grain)
+        }
+        assertEquals(LutTexture(), target.withRecipe(Look.fromJson("{}")).lutTexture)
+    }
+
+    @Test fun lutGrainReportsOnlyTheSidecarRegardlessOfCustomTexture() {
         val tri = sepia.copy(id = "lut:plus_x", name = "Plus-X", blackAndWhite = true, lutGrain = .5f)
         install(portra, sepia, tri)
         assertFalse(Look(film = sepia.id).lutGrain)
         assertTrue(Look(film = tri.id).lutGrain)
+        val texture = LutTexture(enabled = true, grain = 0f)
+        assertFalse(Look(film = sepia.id, lutTexture = texture).lutGrain)
+        assertTrue(Look(film = tri.id, lutTexture = texture).lutGrain)
         assertTrue(FilmEngine.catalog.film(tri.id)?.blackAndWhite == true)
         assertFalse(Look(film = portra.id).lutGrain)
     }

@@ -31,7 +31,7 @@ $version = [regex]::Match($engineSource, 'var renderCacheKey: String = "([^"]+)"
 if (-not $version) { throw 'Could not read engine render-cache version' }
 $manifest = [ordered]@{
     schema=1; engineCacheKey="$version-$($engineHash.Substring(0,12))"; engineAssetSha256=$engineHash
-    size=33; type='float32-le'; shaper='photo-signed-log-v1'; license='CC-BY-SA-4.0'
+    size=33; type='float32-le'; shaper='photo-signed-log-v2'; license='CC-BY-SA-4.0'
     sources=@('https://github.com/andreavolpato/spektrafilm', 'https://github.com/JamesQiu2005/SpektraLab', 'https://github.com/Knonoa/Spektramat')
     generator='tools/host/bake_photo_previews.ps1'; entries=$entries
 }

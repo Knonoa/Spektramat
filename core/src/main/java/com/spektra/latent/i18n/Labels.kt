@@ -442,6 +442,7 @@ fun localizedLabel(source: String): String = if (!Languages.initialized) source 
     "字样" -> tr(R.string.ui_0470)
     "无拍摄时间" -> tr(R.string.ui_0471)
     "日期" -> tr(R.string.ui_0472)
+    "日期和参数" -> tr(R.string.stamp_both)
     "拍摄当天" -> tr(R.string.ui_0473)
     "选择日期" -> tr(R.string.ui_0474)
     "恢复拍摄日期" -> tr(R.string.ui_0475)

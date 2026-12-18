@@ -7,7 +7,9 @@ import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.spektra.latent.LatentApp
+import com.spektra.latent.R
 import com.spektra.latent.Startup
+import com.spektra.latent.i18n.tr
 import com.spektra.latent.engine.FilmEngine
 import com.spektra.latent.model.Look
 import kotlinx.coroutines.CoroutineScope
@@ -52,13 +54,66 @@ class DeliveryWorkflowTest {
             val dng = HighlightCheck.inspect(photo, PrintFormat.DNG, gate, stamp, true)
             try {
                 assertEquals(HighlightReport(900, 300, 300), jpeg.report)
+                val diamond = floatArrayOf(.5f, 0f, 1f, .5f, .5f, 1f, 0f, .5f)
+                val rotated = HighlightCheck.inspect(photo, PrintFormat.JPEG, diamond, floatArrayOf(), false)
+                assertEquals(600, rotated.report.total)
+                assertEquals(HighlightReport(1200, 300, 600),
+                    HighlightCheck.inspect(photo, PrintFormat.JPEG, floatArrayOf(), floatArrayOf(), false).report)
                 assertEquals(jpeg.report, dng.report)
                 assertNotEquals(jpeg.overlay!!.getPixel(20, 0), dng.overlay!!.getPixel(20, 0))
                 assertEquals(0, jpeg.overlay!!.getPixel(30, 0))
                 assertEquals(1.4f, photo.pixels().asFloatBuffer()[20 * 3 + 1], 0f)
-                assertTrue(dng.report.label(PrintFormat.DNG).contains("浮点保留"))
+                // Resolve the expected float-preservation message in the active app language.
+                assertEquals(tr(R.string.ui_0907, "33.3%", "33.3%"), dng.report.label(PrintFormat.DNG))
+                assertEquals(tr(R.string.ui_0908, "33.3%", PrintFormat.JPEG.label, "33.3%"), jpeg.report.label(PrintFormat.JPEG))
             } finally { jpeg.overlay?.recycle(); dng.overlay?.recycle() }
         }
+    }
+
+    @Test fun stoppingContactSheetBeforeOrDuringFirstPagePublishesNothing() = runBlocking {
+        startup()
+        checkContactStop(count = 2, stopAfter = 0, saved = 0)
+        checkContactStop(count = 2, stopAfter = 1, saved = 0)
+        // The last progress callback still precedes publication.
+        checkContactStop(count = 1, stopAfter = 1, saved = 0)
+    }
+
+    @Test fun stoppingContactSheetOnSecondPageKeepsOnlyTheCompletedFirstPage() = runBlocking {
+        startup()
+        checkContactStop(count = 25, stopAfter = 25, saved = 1)
+    }
+
+    private suspend fun checkContactStop(count: Int, stopAfter: Int, saved: Int) {
+        // Reuse one tiny original without registering any frames in the application's catalogue.
+        val file = File.createTempFile("contact-stop-", ".png", app.cacheDir)
+        try {
+            val bitmap = Bitmap.createBitmap(48, 32, Bitmap.Config.ARGB_8888)
+            try {
+                bitmap.eraseColor(0xffdbaf60.toInt())
+                file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            } finally { bitmap.recycle() }
+            val frames = (1..count).map { number ->
+                Frame(-number.toLong(), -1L, number, file, file.name, false, 48, 32,
+                    0L, "", "", 0, 0.0, 0.0, 0.0, 0f, Look(), file, 1)
+            }
+            val progress = mutableListOf<Int>()
+            val result = ContactSheet.export(app, "Contact stop", frames,
+                stopped = { progress.size >= stopAfter }) { progress += it }
+            try {
+                assertEquals((1..stopAfter).toList(), progress)
+                assertEquals(tr(R.string.workflow_contact_stopped), result.error)
+                assertEquals(saved, result.pages.size)
+                for (page in result.pages) {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    app.contentResolver.openInputStream(page.uri)!!.use { BitmapFactory.decodeStream(it, null, bounds) }
+                    assertEquals("image/jpeg", bounds.outMimeType)
+                    assertTrue("The full six-row page must survive", bounds.outHeight > bounds.outWidth)
+                }
+            } finally {
+                // Both MediaStore and the app's local FileProvider support deletion by the returned URI.
+                result.pages.forEach { app.contentResolver.delete(it.uri, null, null) }
+            }
+        } finally { file.delete() }
     }
 
     @Test fun tetherCaptureAndDeliveryUseTheArchivedOriginal() = runBlocking {

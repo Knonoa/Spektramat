@@ -1,0 +1,15 @@
+<resources>
+    <string name="lut_texture_short">Texture</string>
+    <string name="lut_texture_title">LUT film texture</string>
+    <string name="lut_texture_fine">Fine</string>
+    <string name="lut_texture_classic">Classic</string>
+    <string name="lut_texture_cinema">Cinema</string>
+    <string name="lut_texture_off">Tap a preset to turn on texture, or use the switch to keep your last settings.</string>
+    <string name="lut_texture_off_grain">The original LUT grain is active. Tap a preset to replace it, not layer it.</string>
+    <string name="lut_texture_on">Set all three controls to zero for LUT color only.</string>
+    <string name="lut_texture_on_grain">Set all three to zero for LUT color only. Switch off to restore the original LUT grain.</string>
+    <string name="lut_texture_paper">Print softness</string>
+    <string name="lut_texture_paper_hint">Gently lifts shadows and softens highlight transitions without simulating a specific paper.</string>
+    <string name="lut_texture_strength">LUT strength</string>
+    <string name="lut_texture_builtin_grain">Original LUT grain</string>
+</resources>

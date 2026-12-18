@@ -99,6 +99,8 @@ private data class CartridgeLabel(
 /** Use the engine's stock identifiers so no item can show another film's label. */
 private fun cartridgeLabel(stock: Stock): CartridgeLabel {
     val id = stock.id
+    if (id.startsWith("ref:")) return CartridgeLabel("SPEKTRAMAT", stock.name, "81", "SPECTRAL STUDY",
+        Color(0xFFDBE9DF), Color(0xFF27716D))
     val brand = when {
         id.startsWith("kodak_") -> "KODAK"
         id.startsWith("fujifilm_") -> "FUJIFILM"

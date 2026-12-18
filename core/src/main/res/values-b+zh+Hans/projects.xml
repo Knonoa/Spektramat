@@ -1,0 +1,20 @@
+<resources>
+    <string name="project_switch">切换项目</string>
+    <string name="project_all">全部项目</string>
+    <string name="project_edit">编辑项目信息</string>
+    <string name="project_manage">管理项目</string>
+    <string name="project_notes">项目背景（选填）</string>
+    <string name="project_notes_hint">拍摄地点、主题、调色想法…</string>
+    <string name="project_save_failed">未能保存项目</string>
+    <string name="project_import">导入照片</string>
+    <string name="project_into">导入到「%1$s」</string>
+    <string name="project_empty">导入照片后，就可以在工作台里修这一组图了。</string>
+    <string name="project_restore">恢复显示全部 %1$s 张</string>
+    <string name="project_hidden">这组照片已从工作台移除，原片和调整仍保留在项目中。</string>
+    <string name="project_find">搜索项目名称和背景</string>
+    <string name="project_no_match">没有匹配的项目</string>
+    <string name="project_daily">默认归入今天的日期项目。想放入指定项目，请先切换项目。</string>
+    <string name="project_preview">%1$s · %2$s</string>
+    <string name="project_clear">取消指定，改为按日期导入</string>
+    <string name="project_move_failed">未能移动照片</string>
+</resources>

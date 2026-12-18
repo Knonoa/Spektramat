@@ -1,0 +1,31 @@
+<resources>
+    <string name="stock_mine">Mine</string>
+    <string name="stock_my_lut">My LUT</string>
+    <string name="stock_my_film">My spectrum</string>
+    <string name="stock_import">LUT / ZIP</string>
+    <string name="stock_create">From photos</string>
+    <string name="stock_limit">Choose up to 12 photos</string>
+    <string name="stock_bad_photo">Photo %1$d is unreadable or has no usable tones. Try a different selection.</string>
+    <string name="stock_bad_lut">Cannot read this file. Check access and free space, then try again.</string>
+    <string name="stock_write_error">Could not save this model. Check available storage.</string>
+    <string name="stock_applied">Saved and applied</string>
+    <string name="stock_duplicate">Already in your library · applied</string>
+    <string name="stock_spectra">Spectra</string>
+    <string name="stock_saving">Saving…</string>
+    <string name="stock_save">Save and apply</string>
+    <string name="stock_lut_hint">Select one or more .cube, .3dl, Hald PNG or ZIP files. Review before saving to Mine.</string>
+    <string name="stock_reference_hint">Relative spectra estimated from RGB, not measured film data. Subject and light affect the result. Each photo counts equally. Only the model is saved on this device.</string>
+    <string name="stock_analyzing">Analyzing %1$d / %2$d…</string>
+    <string name="stock_name">Stock name</string>
+    <string name="stock_suggest">Spectrum %1$02d</string>
+    <string name="stock_variant">Save variation</string>
+    <string name="stock_export">Export CSV</string>
+    <string name="stock_exported">Spectra exported</string>
+    <string name="stock_export_error">Cannot write CSV. Choose another location.</string>
+    <string name="stock_base">Base negative</string>
+    <string name="stock_strength">Reference strength</string>
+    <string name="stock_summary">References: %1$d  ·  81 bands  ·  Relative peaks normalized</string>
+    <string name="stock_shadows">Shadows</string>
+    <string name="stock_midtones">Midtones</string>
+    <string name="stock_highlights">Highlights</string>
+</resources>

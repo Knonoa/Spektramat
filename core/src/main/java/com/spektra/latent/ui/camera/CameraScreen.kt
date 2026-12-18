@@ -1,5 +1,6 @@
 package com.spektra.latent.ui.camera
 
+import com.spektra.latent.integration.FilinControl
 import com.spektra.latent.i18n.localizedLabel
 
 import com.spektra.latent.i18n.tr
@@ -19,7 +20,7 @@ import android.view.OrientationEventListener
 import android.view.Surface
 import android.view.TextureView
 import android.view.WindowManager
-import androidx.activity.compose.BackHandler
+import com.spektra.latent.integration.FilinBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
@@ -270,7 +271,7 @@ fun CameraScreen(library: Library, prints: PrintDesk, recipes: Recipes, onOpen: 
         }
     }
     if (dial != null && dial !in dials) dial = null
-    BackHandler(enabled = dial != null) { dial = null }
+    FilinBackHandler(enabled = dial != null) { dial = null }
     Notice(rig.notice, { rig.notice = null })
     PageScheme(light = false)
 
@@ -469,6 +470,7 @@ fun CameraScreen(library: Library, prints: PrintDesk, recipes: Recipes, onOpen: 
                         rig.shoot()
                     }
                     lastShot?.let { shot ->
+                        FilinControl(tr(R.string.ui_0307), target = shot.id) { onOpen(shot.id) }
                         Box(Modifier.size(42.dp).border(2.dp, Ink.Paper)
                             .clickable { onOpen(shot.id) }.semantics { contentDescription = tr(R.string.ui_0307) }) {
                             FileImage(shot.thumb, Modifier.fillMaxSize().padding(2.dp))
@@ -551,6 +553,7 @@ fun CameraScreen(library: Library, prints: PrintDesk, recipes: Recipes, onOpen: 
                 Row(Modifier.fillMaxWidth().glass(36.dp).height(104.dp).padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
                         lastShot?.let { shot ->
+                            FilinControl(tr(R.string.ui_0307), !rig.recordingBusy, target = shot.id) { onOpen(shot.id) }
                             Box(
                                 Modifier.size(52.dp).border(2.dp, Ink.Paper)
                                     .clickable(remember { MutableInteractionSource() }, indication = null, enabled = !rig.recordingBusy) { onOpen(shot.id) }
@@ -641,6 +644,7 @@ private fun readout(id: String, rig: CameraRig, f: CameraFacts?): Pair<String, B
 /** One setting in the capsule: its name over its value; the value is amber once it is the person's own. */
 @Composable
 private fun androidx.compose.foundation.layout.RowScope.Param(label: String, value: String, set: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    FilinControl(label, state = value) { onClick() }
     Column(
         modifier.weight(1f).fillMaxHeight().clip(CircleShape)
             .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = onClick),
@@ -721,6 +725,7 @@ fun Shutter(label: String, enabled: Boolean, video: Boolean = false, recording: 
     val pressed by source.collectIsPressedAsState()
     val press by animateFloatAsState(if (pressed && enabled) 1f else 0f, tween(if (pressed) 80 else 250, easing = com.spektra.latent.ui.Motion.Ease), label = "release")
     val square by animateFloatAsState(if (recording) 1f else 0f, tween(300, easing = com.spektra.latent.ui.Motion.Ease), label = "square")
+    FilinControl(label, enabled, state = recording) { onClick() }
     val ring = Ink.GlassText
     val disc = if (video) Ink.Rec else Ink.GlassText
     Canvas(

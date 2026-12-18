@@ -1,0 +1,22 @@
+<resources>
+    <string name="batch_proof_short">Proof</string>
+    <string name="batch_proof_title">Batch proof</string>
+    <string name="batch_proof_sync">Preview sync</string>
+    <string name="batch_proof_synced">After sync</string>
+    <string name="batch_proof_group">Group %1$d/%2$d · %3$d total</string>
+    <string name="batch_proof_prev">Previous group</string>
+    <string name="batch_proof_next">Next group</string>
+    <string name="batch_proof_progress">Processed %1$d/%2$d</string>
+    <string name="batch_proof_done">%1$d ready</string>
+    <string name="batch_proof_resume">Resume</string>
+    <string name="batch_proof_waiting">Queued</string>
+    <string name="batch_proof_paused">Not processed</string>
+    <string name="batch_proof_memory">Low memory</string>
+    <string name="batch_proof_source_error">Cannot read photo</string>
+    <string name="batch_proof_render_error">Preview failed</string>
+    <string name="batch_proof_reference">Reference</string>
+    <string name="batch_proof_pair">Before / after</string>
+    <string name="batch_proof_match">With reference</string>
+    <string name="batch_proof_embedded">Embedded RAW preview</string>
+    <string name="batch_proof_note">Read-only color preview. Tap a photo to compare. Check grain, halation, borders and dates in 1:1 Proof or the exported photo.</string>
+</resources>

@@ -109,8 +109,8 @@ class Monitor(context: Context, private val library: Library, private val scope:
         prefs.edit().putLong("project", id).apply()
     }
 
-    suspend fun createProject(name: String): Long {
-        val id = library.createProject(name)
+    suspend fun createProject(name: String, notes: String = "", defaultFilm: String? = null): Long {
+        val id = library.createProject(name, notes, defaultFilm)
         selectProject(id)
         return id
     }

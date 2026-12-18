@@ -6,7 +6,9 @@ import com.spektra.latent.R
 import android.media.MediaPlayer
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -91,19 +92,26 @@ internal fun MotionPhotoDialog(original: File, clip: MotionClip, onDismiss: () -
             release()
         }
     }
-    Dialog(onDismissRequest = onDismiss) {
-        Column(Modifier.widthIn(max = 440.dp).fillMaxWidth().glass(18.dp, GlassTone.Thin).padding(12.dp)) {
-            Txt(tr(R.string.ui_0415), Type.body, color = Ink.GlassText)
-            if (failed) {
-                Txt(tr(R.string.ui_0416), Type.micro, Modifier.padding(vertical = 12.dp), color = Ink.GlassDim)
-            } else {
-                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f, fill = false).padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center) {
-                    val videoWidth = minOf(maxWidth, maxHeight * ratio)
-                    AndroidView(factory = { view }, modifier = Modifier.width(videoWidth).aspectRatio(ratio))
+    com.spektra.latent.ui.ProofWindow(onDismiss, "motion_photo") { surface ->
+        BoxWithConstraints(surface, contentAlignment = Alignment.Center) {
+            Column(Modifier.widthIn(max = 440.dp).fillMaxWidth().glass(18.dp, GlassTone.Thin).padding(12.dp)) {
+                Txt(tr(R.string.ui_0415), Type.body, color = Ink.GlassText)
+                if (failed) {
+                    Txt(tr(R.string.ui_0416), Type.micro, Modifier.padding(vertical = 12.dp), color = Ink.GlassDim)
+                } else {
+                    BoxWithConstraints(Modifier.fillMaxWidth().weight(1f, fill = false).padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center) {
+                        val videoWidth = minOf(maxWidth, maxHeight * ratio)
+                        AndroidView(factory = { view }, modifier = Modifier.width(videoWidth).aspectRatio(ratio))
+                    }
+                }
+                Row(Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    com.spektra.latent.integration.FilinDock()
+                    Btn(tr(R.string.ui_0035), onDismiss)
                 }
             }
-            Btn(tr(R.string.ui_0035), onDismiss, modifier = Modifier.align(Alignment.End))
         }
     }
 }

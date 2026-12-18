@@ -1,0 +1,139 @@
+<resources>
+    <!-- Keep each headline and its subheading together. The first pair is the station default. -->
+    <string-array name="news_desk_stories">
+        <item>@string/news_desk_head</item><item>@string/news_desk_detail</item>
+        <item>LOCAL CAT BREAKS SOUND BARRIER</item><item>Witness says she only shook the treat bag once.</item>
+        <item>FOCUS FOUND TWO METRES BEHIND SUBJECT</item><item>A nearby fence has accepted full credit.</item>
+        <item>CAMERA BLINKS FIRST</item><item>The photographer insists it was mutual.</item>
+        <item>LENS CAP DELIVERS PERFECT BLACKS</item><item>Not a single highlight was lost, the review concludes.</item>
+        <item>FAMILY PHOTO SETS BLINK RECORD</item><item>At least one eye is open in every frame.</item>
+    </string-array>
+    <string-array name="news_field_stories">
+        <item>@string/news_field_head</item><item>@string/news_field_detail</item>
+        <item>PHOTOGRAPHER INSISTS THIS IS THE MOON</item><item>Experts cannot rule out a streetlight.</item>
+        <item>REPORTER ARRIVES A SECOND TOO LATE</item><item>We bring you live coverage of where it happened.</item>
+        <item>WITNESS DESCRIBES A SHARP IMAGE</item><item>Our camera has yet to confirm that account.</item>
+        <item>SUBJECT LEFT BEFORE THE SHUTTER CLOSED</item><item>Only the background agreed to an interview.</item>
+        <item>SCENE SECURED BY A PASSING THUMB</item><item>Half the evidence is now under cover.</item>
+    </string-array>
+    <string-array name="news_split_stories">
+        <item>@string/news_split_head</item><item>@string/news_split_detail</item>
+        <item>RARE BIRD SPOTTED JUST OUT OF FRAME</item><item>A panel of experts has identified both feet.</item>
+        <item>PANEL DIVIDED OVER WHICH WAY IS UP</item><item>Two experts have turned their monitors sideways.</item>
+        <item>IMAGE ENHANCED AT GREAT EXPENSE</item><item>We can now confirm that these are pixels.</item>
+        <item>ONE PHOTO, THREE THEORIES</item><item>The photographer has proposed a fourth.</item>
+        <item>EXPERTS FIND A SECOND SUBJECT</item><item>It may be a speck of dust on the lens.</item>
+    </string-array>
+    <string-array name="news_paws_stories">
+        <item>SUSPECT LEAVES A GOLDEN BLUR</item><item>A cat at the scene heard a bag of treats.</item>
+        <item>CAT CLEARED OF MOVING TOO FAST</item><item>The court finds the shutter unusually slow.</item>
+        <item>DOG REPORTS UNEXPLAINED FLASH</item><item>A second flash followed the words “one more”.</item>
+        <item>PHOTO SHOOT ENDS IN A TIE</item><item>Neither the cat nor the camera would focus.</item>
+        <item>PAW PRINT FOUND ON LENS</item><item>Our correspondent declined to give a sample.</item>
+        <item>WILDLIFE EXPERTS STUDY EMPTY FRAME</item><item>The subject had been sitting on the photographer.</item>
+    </string-array>
+    <string-array name="news_orbit_stories">
+        <item>EARTHLINGS FINALLY PHOTOGRAPH US</item><item>Update from the bridge: it was a streetlamp.</item>
+        <item>FIRST CONTACT SLIGHTLY OUT OF FOCUS</item><item>We stayed still for three light years.</item>
+        <item>EARTH SENDS A SECOND IMAGE</item><item>The first one was apparently a thumb.</item>
+        <item>ALIEN LIFE CONFIRMED IN CORNER</item><item>The other pixels remain uninhabited.</item>
+        <item>EARTH APPEARS TO HAVE TWO MOONS</item><item>The crew recommends opening the window.</item>
+        <item>BLUR CLASSIFIED AS LOCAL CUSTOM</item><item>Every visiting ship has been photographed this way.</item>
+    </string-array>
+    <string-array name="news_evening_stories" translatable="false">
+        <item>@string/news_evening_head</item><item>@string/news_evening_detail</item>
+        <item>市民拍下城市集体跳舞瞬间</item><item>摄影师表示，按下快门时只是打了个喷嚏。</item>
+        <item>本市地平线发生明显倾斜</item><item>专家建议先把手机拿正，再决定是否搬家。</item>
+        <item>失联焦点今晨平安归来</item><item>它出现在昨天照片的左下角。</item>
+        <item>现场光线充足，照片依然很黑</item><item>有关部门正研究镜头盖的去向。</item>
+        <item>拍摄者申请保护这一瞬间</item><item>重复拍了两百次，没能再糊得这么均匀。</item>
+    </string-array>
+    <string-array name="news_morning_stories" translatable="false">
+        <item>@string/news_morning_head</item><item>@string/news_morning_detail</item>
+        <item>富士山、ハトに隠れる</item><item>現場のカメラマン「目は合いました」</item>
+        <item>朝日より早く起きたのに</item><item>ピントが目を覚ましたのは昼過ぎでした</item>
+        <item>全員が笑顔の集合写真</item><item>目を開けていたのは後ろの犬だけ</item>
+        <item>きょうの主役は手前の枝</item><item>背景には家族が写っているそうです</item>
+        <item>奇跡の一枚、再現できず</item><item>本人も撮り方を覚えていません</item>
+    </string-array>
+    <string-array name="news_weather_stories" translatable="false">
+        <item>@string/news_weather_head</item><item>@string/news_weather_detail</item>
+        <item>AUTOFOCUS CONFIRMS RAIN</item><item>Visibility: about two inches from the camera.</item>
+        <item>DENSE FOG INSIDE THE LENS</item><item>Local conditions should improve with a cloth.</item>
+        <item>SHAKE WARNING IN EFFECT</item><item>Tripods are advised until the coffee wears off.</item>
+        <item>SUNNY WITH A CHANCE OF FLARE</item><item>Three more suns have appeared since noon.</item>
+        <item>BRIGHT OUTLOOK FOR THE SKY</item><item>The foreground remains in complete darkness.</item>
+    </string-array>
+    <string-array name="news_six_stories" translatable="false">
+        <item>@string/news_six_head</item><item>@string/news_six_detail</item>
+        <item>Big Ben spotted for a split second</item><item>Photographer says the bus was right on time.</item>
+        <item>A quiet evening in the foreground</item><item>All reported activity took place just out of shot.</item>
+        <item>Horizon leans slightly to the left</item><item>An independent spirit level has been called in.</item>
+        <item>Public asked to identify this blur</item><item>The photographer has ruled out a second attempt.</item>
+        <item>The six o’clock light has gone</item><item>The tripod was ready by a quarter past.</item>
+    </string-array>
+    <string-array name="news_sport_stories" translatable="false">
+        <item>@string/news_sport_head</item><item>@string/news_sport_detail</item>
+        <item>选手刷新纪录，快门晚到半秒</item><item>裁判调出照片，只看到昨天的成绩。</item>
+        <item>焦点临时转投场边广告牌</item><item>运动员对此次转会毫不知情。</item>
+        <item>摄影师完成本场最长距离追焦</item><item>从起点一直追到了观众席。</item>
+        <item>连拍百张，空跑道包揽前三</item><item>赛后采访中，跑道感谢了相机的信任。</item>
+        <item>慢动作回放仍未找到选手</item><item>技术代表确认，照片拍的是下一组。</item>
+    </string-array>
+    <string-array name="news_travel_stories" translatable="false">
+        <item>@string/news_travel_head</item><item>@string/news_travel_detail</item>
+        <item>絶景スポット、工事中</item><item>足場の細部まで鮮明に撮れました</item>
+        <item>旅の主役はバスの窓</item><item>車窓に映る自分と目が合いました</item>
+        <item>目的地まであと一歩</item><item>その一歩で名所が画面の外へ</item>
+        <item>世界遺産、雲の向こうに</item><item>写真には現地の湿度が残りました</item>
+        <item>記念写真に知らない人</item><item>本人よりいい笑顔で写っていました</item>
+    </string-array>
+    <string-array name="news_coast_stories" translatable="false">
+        <item>Seagull declines close-up</item><item>The pier behind it is in excellent focus.</item>
+        <item>Tide comes in during long exposure</item><item>The photographer has been asked to step back.</item>
+        <item>Rare whale now just out of shot</item><item>The ripples are available for comment.</item>
+        <item>Lighthouse leans towards France</item><item>The camera was on a boat at the time.</item>
+        <item>A fine view of the mist</item><item>The cliffs will be added when they return.</item>
+        <item>Coast clear, lens less so</item><item>One small drop of salt water has taken over the frame.</item>
+    </string-array>
+    <string-array name="news_finance_stories" translatable="false">
+        <item>成片率再創新低</item><item>記憶卡成交量仍然活躍</item>
+        <item>焦點一度失守，尾市未能收復</item><item>攝影師宣布增持三腳架</item>
+        <item>曝光過度，市場一片空白</item><item>高光全線升停，暗位交投淡靜</item>
+        <item>器材再度升級，作品維持觀望</item><item>分析員預計下季或有一張可用</item>
+        <item>快門持續下跌，手震逆市上揚</item><item>市場關注防震措施何時生效</item>
+        <item>連拍急增，佳作供應緊張</item><item>攝影師決定長線持有全部原檔</item>
+    </string-array>
+    <string-array name="news_metro_stories" translatable="false">
+        <item>列車、写真の外へ</item><item>シャッターは定刻の一秒後でした</item>
+        <item>ピントは各駅停車</item><item>被写体は特急で通過しました</item>
+        <item>ホームだけ無事に撮影</item><item>次のチャンスは三十分後です</item>
+        <item>窓ガラスに謎の乗客</item><item>撮影者本人と確認されました</item>
+        <item>流し撮りで駅も移動</item><item>列車と一緒に街が流れていきました</item>
+        <item>終電の撮影に成功か</item><item>写真の右端を拡大してご覧ください</item>
+    </string-array>
+    <string-array name="news_seoul_stories" translatable="false">
+        <item>한강이 기울었다</item><item>사진을 돌리자 수위가 정상으로 돌아왔습니다</item>
+        <item>초점, 현장 이탈</item><item>마지막으로 목격된 곳은 뒤쪽 가로등입니다</item>
+        <item>서울 야경에 빛의 물결</item><item>촬영자는 셔터를 누르다 재채기를 했다고 밝혔습니다</item>
+        <item>결정적 순간은 1초 전</item><item>현장에는 배경만 남았습니다</item>
+        <item>단체 사진 전원 눈 감아</item><item>촬영자는 다 같이 호흡을 맞춘 결과라고 설명했습니다</item>
+        <item>카메라에 잡힌 수상한 물체</item><item>확인 결과 촬영자의 손가락이었습니다</item>
+    </string-array>
+    <string-array name="news_pop_stories" translatable="false">
+        <item>오늘의 주인공은 응원봉</item><item>가수는 배경으로 출연했습니다</item>
+        <item>무대 위 정체불명 빛 발견</item><item>팬들은 실루엣만 보고도 누군지 맞혔습니다</item>
+        <item>최애의 등장, 초점은 퇴장</item><item>카메라도 긴장한 것으로 보입니다</item>
+        <item>관객의 뒷머리 단독 공개</item><item>공연 내내 가장 선명하게 찍혔습니다</item>
+        <item>공연 사진 천 장 중 한 장 엄선</item><item>나머지 사진은 팬들의 상상에 맡깁니다</item>
+        <item>앵콜 요청 쇄도</item><item>사진을 한 장도 건지지 못한 촬영자의 요청입니다</item>
+    </string-array>
+    <string-array name="news_busan_stories" translatable="false">
+        <item>렌즈가 먼저 맛본 국물</item><item>현장에서는 앞이 보이지 않습니다</item>
+        <item>음식 사진에 빈 접시만</item><item>첫 입을 먹고 나서야 카메라가 생각났습니다</item>
+        <item>오늘의 메뉴는 수증기</item><item>국물은 안개가 걷힌 뒤 공개됩니다</item>
+        <item>젓가락에 초점 고정</item><item>주인공인 면은 이미 사라졌습니다</item>
+        <item>맛집 사진 촬영 중단</item><item>식기 전에 먹자는 의견이 만장일치로 통과됐습니다</item>
+        <item>한 장 찍는 사이에 한 접시 실종</item><item>목격자들은 모두 입을 다물고 있습니다</item>
+    </string-array>
+</resources>

@@ -1,5 +1,6 @@
 package com.spektra.latent.integration
 
+import androidx.compose.ui.geometry.Offset
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
@@ -7,6 +8,27 @@ import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.random.Random
 
 class FilinPixelPetTest {
+    @Test fun dockingFollowsTheActiveSlotEvenWhenAnAlertArrives() {
+        val area = PetArea(320f, 530f, 74f, 48f)
+        val centre = Offset(280f, 24f)
+        for (signal in PetSignal.entries) {
+            assertEquals(Offset(256f, 0f), area.resting(PET_HOME, centre, signal))
+        }
+        assertEquals(Offset(0f, 482f), area.resting(PET_HOME, Offset(-30f, 900f), PetSignal.None))
+    }
+
+    @Test fun draggingOutOfACompactDockKeepsTheSameCentreInTheSafeArea() {
+        val docked = PetArea(320f, 530f, 74f, 48f)
+        val floating = PetArea(320f, 530f, 74f, BALL_DP)
+        val saved = docked.dropped(Offset(158f, 350f))
+        val topLeft = floating.resting(saved, null, PetSignal.None)
+        assertEquals(Offset(153f, 345f), topLeft)
+        assertEquals(topLeft, floating.resting(floating.dropped(topLeft), null, PetSignal.None))
+        assertEquals(Offset(0f, 74f), floating.resting(docked.dropped(Offset.Zero), null, PetSignal.None))
+        assertEquals(Offset(249f, 376f), floating.resting(PET_HOME, null, PetSignal.None))
+        assertEquals(Offset.Zero, PetArea(40f, 42f, 74f, BALL_DP).resting(saved, null, PetSignal.None))
+    }
+
     /** A file of the module's sources, found from the module or from the project's root. */
     private fun source(path: String): File = listOf(path, "core/$path").map(::File).first { it.isFile }
 

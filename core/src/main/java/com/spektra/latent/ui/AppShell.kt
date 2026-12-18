@@ -101,6 +101,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.spektra.latent.AppInfo
+import com.spektra.latent.ui.newsroom.NewsButton
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
@@ -231,6 +232,7 @@ fun AppShell(
     current: Screen,
     live: Boolean,
     onPlace: (Screen) -> Unit,
+    onNews: () -> Unit,
     onSplash: () -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -293,27 +295,23 @@ fun AppShell(
     }
 
     Box(Modifier.fillMaxSize().background(Ink.Bg)) {
-        // ---- the page
-        Box(Modifier.fillMaxSize().backdropSource(backdrop)) {
-            CompositionLocalProvider(
-                LocalShell provides shell,
-                LocalScale provides scale,
-                LocalOverlays provides overlays,
-                LocalBackdrop provides null,
-                LocalNavigation provides shell::openNav,
-                LocalReducedMotion provides reduced,
-            ) { content() }
-        }
-        // ---- over the page: the sidebar, the sheets, the toasts
         CompositionLocalProvider(
-            LocalShell provides shell,
-            LocalScale provides scale,
-            LocalOverlays provides overlays,
-            LocalBackdrop provides backdrop,
+            LocalShell provides shell, LocalScale provides scale, LocalOverlays provides overlays,
             LocalReducedMotion provides reduced,
         ) {
-            Sidebar(shell, places, current, onPlace)
-            OverlayHost(overlays)
+            com.spektra.latent.integration.FilinWindowContent("activity", null) {
+                Box(Modifier.fillMaxSize().backdropSource(backdrop)) {
+                    CompositionLocalProvider(LocalBackdrop provides null, LocalNavigation provides shell::openNav) {
+                        content()
+                    }
+                }
+                CompositionLocalProvider(LocalBackdrop provides backdrop) {
+                    CompositionLocalProvider(com.spektra.latent.integration.LocalFilinActions provides null) {
+                        Sidebar(shell, places, current, onPlace, onNews)
+                    }
+                    OverlayHost(overlays)
+                }
+            }
         }
         shot?.let { before ->
             Canvas(Modifier.fillMaxSize()) {
@@ -436,7 +434,7 @@ fun rightInset(): Dp = WindowInsets.safeDrawing.asPaddingValues().calculateRight
  * drag back, or back.
  */
 @Composable
-private fun Sidebar(shell: Shell, places: List<Place>, current: Screen, onPlace: (Screen) -> Unit) {
+private fun Sidebar(shell: Shell, places: List<Place>, current: Screen, onPlace: (Screen) -> Unit, onNews: () -> Unit) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -509,14 +507,14 @@ private fun Sidebar(shell: Shell, places: List<Place>, current: Screen, onPlace:
                         }
                     },
             ) {
-                SidePlate(shell, places, current, onPlace)
+                SidePlate(shell, places, current, onPlace, onNews)
             }
         }
     }
 }
 
 @Composable
-private fun SidePlate(shell: Shell, places: List<Place>, current: Screen, onPlace: (Screen) -> Unit) {
+private fun SidePlate(shell: Shell, places: List<Place>, current: Screen, onPlace: (Screen) -> Unit, onNews: () -> Unit) {
     val open = shell.navOpen
     var opened by remember { mutableIntStateOf(0) }
     LaunchedEffect(open) { if (open) opened++ }
@@ -531,7 +529,7 @@ private fun SidePlate(shell: Shell, places: List<Place>, current: Screen, onPlac
             Row(Modifier.height(54.dp).padding(start = 5.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 AppMark(shell::toggleNav, label = if (open) tr(R.string.ui_0174) else tr(R.string.ui_0175))
                 Column(
-                    Modifier.padding(start = 6.dp).graphicsLayer {
+                    Modifier.weight(1f).padding(start = 6.dp).graphicsLayer {
                         // the name leaves first when the plate folds back, so the capsule's own label can take over
                         alpha = ((shell.nav.value - .55f) / .45f).coerceIn(0f, 1f)
                     },
@@ -542,6 +540,10 @@ private fun SidePlate(shell: Shell, places: List<Place>, current: Screen, onPlac
                         color = Ink.GlassText, hot = Ink.Accent, delay = 260, trigger = opened,
                     )
                     Txt(tr(R.string.ui_0176), Type.micro.copy(letterSpacing = .14.em, lineHeight = 14.sp), color = Ink.GlassDim)
+                }
+                NewsButton(open) {
+                    shell.closeNav()
+                    onNews()
                 }
             }
             // ---- the places

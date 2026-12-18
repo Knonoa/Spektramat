@@ -58,4 +58,59 @@ class DateBackRenderingTest {
         }
         plain.recycle()
     }
+
+    @Test fun opacityWorksOnWhiteAndBlackWithoutChangingTheRestOfThePrint() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<LatentApp>()
+        withTimeout(120_000) { app.startup.first { it is Startup.Ready } }
+        val dir = File(app.getExternalFilesDir(null), "date-back-check").apply { mkdirs() }
+        val shot = Shooting(2026, 12, 17, .008, 2.8, 3, .3, 35.0)
+        for ((name, color) in listOf("white" to Color.WHITE, "black" to Color.BLACK)) {
+            val source = File(dir, "$name.png")
+            Bitmap.createBitmap(720, 480, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(color)
+                source.outputStream().use { compress(Bitmap.CompressFormat.PNG, 100, it) }
+                recycle()
+            }
+            Decoder.decode(source, 720, false, "").use { decoded ->
+                for (stock in listOf("kodak_portra_400", "kodak_tri_x_400", "lut:fuji_superia_400")) {
+                    val film = Look().withFilm(stock).copy(grain = 0f, halation = 0f, glare = 0f)
+                    fun render(back: DateBack, edge: Boolean = false): Bitmap {
+                        val l = film.copy(date = back, edge = Edge(on = edge))
+                        return FilmEngine.develop(decoded, l.photoGrade(), l.photoOrder(13L, shot, 3, 1),
+                            l.finish(), l.finishTable(), lane = FilmEngine.THUMB)
+                    }
+                    val stamp = DateBack(on = true, withData = true, size = 140f)
+                    val hidden = stamp.copy(opacity = 0f, glow = 100f, leaks = 100f)
+                    assertTrue(film.copy(date = hidden).rebate(shot).dateBounds(720, 480, 35f).isEmpty())
+                    val plain = render(DateBack())
+                    assertTrue(plain.sameAs(render(hidden)))
+                    val half = render(stamp.copy(opacity = 45f))
+                    val full = render(stamp)
+                    File(dir, "$name-${stock.replace(':','-')}.png").outputStream().use {
+                        full.compress(Bitmap.CompressFormat.PNG, 100, it)
+                    }
+                    var visible = 0
+                    var strength = 0L
+                    var partial = 0L
+                    for (y in 0 until plain.height) for (x in 0 until plain.width) {
+                        val original = plain.getPixel(x,y)
+                        fun difference(pixel: Int) = kotlin.math.abs(Color.red(pixel) - Color.red(original)) +
+                            kotlin.math.abs(Color.green(pixel) - Color.green(original)) +
+                            kotlin.math.abs(Color.blue(pixel) - Color.blue(original))
+                        val delta = difference(full.getPixel(x,y))
+                        if (delta > 45) visible++
+                        strength += delta
+                        partial += difference(half.getPixel(x,y))
+                    }
+                    assertTrue("$name $stock visible pixels=$visible", visible > 100)
+                    assertTrue("$name $stock full=$strength partial=$partial", partial in 1 until strength)
+                    assertEquals(plain.getPixel(25,25), full.getPixel(25,25))
+                    assertTrue(plain.sameAs(render(hidden)))
+                    val bareEdge = render(DateBack(), true)
+                    assertTrue(bareEdge.sameAs(render(hidden, true)))
+                    listOf(plain, half, full, bareEdge).forEach { it.recycle() }
+                }
+            }
+        }
+    }
 }

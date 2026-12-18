@@ -1,5 +1,6 @@
 package com.spektra.latent.ui.darkroom
 
+import com.spektra.latent.integration.FilinControl
 import com.spektra.latent.i18n.tr
 import com.spektra.latent.R
 
@@ -30,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +54,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.setProgress
@@ -100,15 +103,32 @@ internal fun PhotoStage(
     format: PrintFormat,
     composingLayer: String?,
     onExpand: () -> Unit,
+    onInspect: (ProofFocus) -> Unit,
     onRemove: () -> Unit,
     onPrevious: (() -> Unit)? = null,
     onNext: (() -> Unit)? = null,
     position: String? = null,
     modifier: Modifier = Modifier,
 ) {
+    // The same frame can stay open while its strip changes scope or receives an import.
+    val previous by rememberUpdatedState(onPrevious)
+    val next by rememberUpdatedState(onNext)
     var confirmingRemoval by remember(frame.id) { mutableStateOf(false) }
     val density = LocalDensity.current
-    val proof = state.proof
+    val recipe = state.look
+    val canCompareLut = recipe.lutTexture.enabled && recipe.lut && state.exact && !state.proofing &&
+        !state.adjustmentsOnly && !state.comparing && !printing && composingLayer == null
+    var holdingLut by remember(state, recipe, canCompareLut) { mutableStateOf(false) }
+    var comparison by remember(state, recipe, canCompareLut) { mutableStateOf<ImageBitmap?>(null) }
+    var comparisonFailed by remember(state, recipe, holdingLut) { mutableStateOf(false) }
+    LaunchedEffect(state, recipe, holdingLut, canCompareLut) {
+        if (canCompareLut && holdingLut && comparison == null) {
+            comparison = state.pureLutProof(recipe)
+            comparisonFailed = comparison == null
+        }
+    }
+    val pure = if (canCompareLut && holdingLut) comparison else null
+    val proof = pure ?: state.proof
     val original = state.original
     val placement = state.placement
     val comparisonMode = state.comparisonMode
@@ -147,7 +167,7 @@ internal fun PhotoStage(
                         if (transforming || kotlin.math.abs(swipe) > viewConfiguration.touchSlop) event.changes.forEach { it.consume() }
                     } while (event.changes.any { it.pressed })
                     if (!transforming && kotlin.math.abs(swipe) > 56.dp.toPx()) {
-                        if (swipe < 0) onNext?.invoke() else onPrevious?.invoke()
+                        if (swipe < 0) next?.invoke() else previous?.invoke()
                     }
                 }
                 else if (!printing && composingLayer != null) awaitEachGesture {
@@ -219,7 +239,7 @@ internal fun PhotoStage(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            if (warning && !split && !state.comparing && !printing) state.highlightOverlay?.let {
+            if (warning && pure == null && !split && !state.comparing && !printing) state.highlightOverlay?.let {
                 Image(it, tr(R.string.ui_0492), Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             }
             if (printing && proof != null && run != null) {
@@ -228,7 +248,8 @@ internal fun PhotoStage(
                 PrintRun(
                     original, proof, gate,
                     kind = if (film?.blackAndWhite == true) "bw" else if (film?.positive == true) "pos" else if (film?.cine == true) "cine" else "neg",
-                    grain = state.look.grain / 200f, halo = state.look.halation / 200f, run = run,
+                    grain = (if (recipe.lut && recipe.lutTexture.enabled) recipe.lutTexture.grain else recipe.grain) / 200f,
+                    halo = (if (recipe.lut && recipe.lutTexture.enabled) recipe.lutTexture.halation else recipe.halation) / 200f, run = run,
                     modifier = Modifier.offset(with(density) { (gate.left * fit.width).toDp() }, with(density) { (gate.top * fit.height).toDp() })
                         .size(with(density) { (gate.width * fit.width).toDp() }, with(density) { (gate.height * fit.height).toDp() }),
                 )
@@ -238,7 +259,7 @@ internal fun PhotoStage(
                 if (picture != null) Histogram(
                     picture, state.comparing,
                     if (state.comparing) WHOLE else state.proofGate,
-                    if (state.comparing) floatArrayOf() else state.proofDateBounds,
+                    if (state.comparing) NO_DATES else state.proofDateBounds,
                     Modifier.fillMaxSize(),
                     adjustedSource = state.adjustmentsOnly,
                 )
@@ -246,8 +267,8 @@ internal fun PhotoStage(
             if (veil < 1f) GlyphVeil(veil, Modifier.fillMaxSize())
         }
         if (split) {
-            ComparisonDivider(state, viewportWidth, Modifier.fillMaxSize())
-            Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp).glass(16.dp, GlassTone.Thin, shadow = false).padding(horizontal = 12.dp, vertical = 5.dp)) {
+            ComparisonDivider(state.comparisonFraction, state::comparisonFraction, viewportWidth, Modifier.fillMaxSize())
+            Row(Modifier.align(Alignment.TopCenter).padding(top = 48.dp).glass(16.dp, GlassTone.Thin, shadow = false).padding(horizontal = 12.dp, vertical = 5.dp)) {
                 Txt(tr(R.string.ui_0493), Type.micro, color = Ink.GlassText)
             }
         }
@@ -267,9 +288,9 @@ internal fun PhotoStage(
             IconButton(Glyph.Fit, tr(R.string.ui_0497), state::fit, size = 36.dp, enabled = !printing)
             Btn(if (expanded) tr(R.string.ui_0498) else tr(R.string.ui_0499), onExpand, size = BtnSize.Small, enabled = !printing)
         }
-        if (warning && !state.adjustmentsOnly && !printing && !state.comparing && !split && proof != null) {
+        if (warning && pure == null && !state.adjustmentsOnly && !printing && !state.comparing && !split && proof != null) {
             val report = state.highlights
-            Txt(report?.label(format) ?: tr(R.string.ui_0500), Type.micro,
+            Txt(report?.label(format) ?: tr(if (state.exactFailed) R.string.proof_warning_failed else R.string.ui_0500), Type.micro,
                 Modifier.align(Alignment.TopCenter).padding(top = 46.dp, start = 6.dp, end = 6.dp)
                     .glass(10.dp, GlassTone.Thin, shadow = false).padding(horizontal = 8.dp, vertical = 4.dp),
                 color = Ink.GlassText, maxLines = 2)
@@ -279,15 +300,49 @@ internal fun PhotoStage(
                 Modifier.align(Alignment.BottomStart).padding(8.dp).glass(10.dp, GlassTone.Thin, shadow = false)
                     .padding(horizontal = 8.dp, vertical = 4.dp), color = Ink.GlassText, maxLines = 1)
         }
-        if (composingLayer == null && !state.adjustmentsOnly && !printing && proof != null) {
-            Txt(if (state.exact) tr(R.string.ui_0502) else tr(R.string.ui_0503), Type.micro,
-                Modifier.align(Alignment.BottomStart).padding(8.dp).pressable(onClick = state::requestExact)
-                    .semantics { contentDescription = tr(R.string.ui_0504) }
-                    .glass(10.dp, GlassTone.Thin, shadow = false).padding(horizontal = 8.dp, vertical = 4.dp),
-                color = Ink.GlassDim)
+        if (composingLayer == null && !printing && !state.comparing && proof != null) {
+            Row(Modifier.align(Alignment.BottomStart).padding(start = 4.dp, end = 52.dp, bottom = 4.dp)
+                .glass(20.dp, GlassTone.Thin, shadow = false), verticalAlignment = Alignment.CenterVertically) {
+                if (canCompareLut) {
+                    val label = tr(when {
+                        pure != null -> R.string.lut_compare_pure
+                        comparisonFailed -> R.string.lut_compare_failed
+                        holdingLut -> R.string.proof_running
+                        else -> R.string.lut_compare_hold
+                    })
+                    // Only this control intercepts the press. Holding the image still shows the original.
+                    Txt(label, Type.micro, Modifier.weight(1f, fill = false)
+                        .semantics { onClick(label) { holdingLut = !holdingLut; true } }
+                        .pointerInput(state, recipe) {
+                            detectTapGestures(onPress = {
+                                holdingLut = true
+                                try { tryAwaitRelease() } finally { holdingLut = false }
+                            })
+                        }.padding(horizontal = 10.dp, vertical = 12.dp),
+                        color = if (pure != null) Ink.Amber else Ink.GlassText, maxLines = 1)
+                } else if (!state.adjustmentsOnly) {
+                    val label = tr(when {
+                        state.exactFailed -> R.string.proof_retry
+                        state.exactRunning -> R.string.proof_running
+                        state.exact -> R.string.ui_0502
+                        else -> R.string.ui_0503
+                    })
+                    val action = !state.exactRunning && (!state.exact || state.exactFailed)
+                    FilinControl(if (action && !state.exactFailed) tr(R.string.ui_0504) else label, action) { state.requestExact() }
+                    val button = if (action) Modifier.pressable(onClick = state::requestExact)
+                        .semantics { contentDescription = if (state.exactFailed) label else tr(R.string.ui_0504) } else Modifier
+                    Txt(label, Type.micro, Modifier.weight(1f, fill = false).then(button)
+                        .padding(horizontal = 10.dp, vertical = 10.dp), color = Ink.GlassText)
+                }
+                Btn(tr(R.string.loupe_entry), {
+                    val center = ProofFocus.fromPreview(fit.width * placement.scale, fit.height * placement.scale,
+                        placement.panX, placement.panY)
+                    onInspect(center.copy(source = state.look.edge.on && state.proofSourceQuad.contentEquals(PhotoComparison.identity())))
+                }, Modifier.semantics { contentDescription = tr(R.string.loupe_title) }, size = BtnSize.Small)
+            }
         }
-        if (expanded && position != null) Txt(position, Type.micro,
-            Modifier.align(Alignment.BottomCenter).padding(8.dp).glass(12.dp, GlassTone.Thin, shadow = false)
+        if (expanded && position != null && clip == null) Txt(position, Type.micro,
+            Modifier.align(Alignment.TopStart).padding(8.dp).glass(12.dp, GlassTone.Thin, shadow = false)
                 .padding(horizontal = 12.dp, vertical = 6.dp), color = Ink.GlassText)
     }
     if (confirmingRemoval && !printing) {
@@ -343,22 +398,24 @@ private fun OriginalComparison(
 }
 
 @Composable
-private fun ComparisonDivider(state: DarkroomState, viewportWidth: Float, modifier: Modifier) {
+internal fun ComparisonDivider(fraction: Float, update: (Float) -> Unit, viewportWidth: Float, modifier: Modifier) {
+    val current by rememberUpdatedState(fraction)
+    val move by rememberUpdatedState(update)
     val density = LocalDensity.current
     val handleWidth = with(density) { 44.dp.toPx() }
     Box(modifier) {
         Box(
-            Modifier.offset { IntOffset((viewportWidth * state.comparisonFraction - handleWidth / 2f).roundToInt(), 0) }
+            Modifier.offset { IntOffset((viewportWidth * fraction - handleWidth / 2f).roundToInt(), 0) }
                 .width(44.dp).fillMaxHeight()
                 .semantics {
                     contentDescription = tr(R.string.ui_0510)
-                    progressBarRangeInfo = ProgressBarRangeInfo(state.comparisonFraction, 0f..1f)
-                    setProgress { state.comparisonFraction(it); true }
+                    progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+                    setProgress { move(PhotoComparison.fraction(it)); true }
                 }
-                .pointerInput(state, viewportWidth) {
+                .pointerInput(viewportWidth) {
                     if (viewportWidth > 0f) detectHorizontalDragGestures { change, amount ->
                         change.consume()
-                        state.comparisonFraction(state.comparisonFraction + amount / viewportWidth)
+                        move(PhotoComparison.fraction(current + amount / viewportWidth))
                     }
                 },
         ) {
@@ -381,6 +438,7 @@ private fun ComparisonDivider(state: DarkroomState, viewportWidth: Float, modifi
     }
 }
 
+private val NO_DATES = floatArrayOf()
 private val WHOLE = floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f)
 
 private fun gateBounds(gate: FloatArray): Rect {

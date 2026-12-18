@@ -5,6 +5,7 @@ import com.spektra.latent.R
 
 import android.app.Application
 import com.spektra.latent.data.Library
+import com.spektra.latent.data.LutBatch
 import com.spektra.latent.data.LightTableStore
 import com.spektra.latent.tether.Monitor
 import com.spektra.latent.data.PrintDesk
@@ -114,6 +115,9 @@ class LatentApp : Application() {
                 _startup.value = Startup.Failed(failure)
                 return@launch
             }
+            // No sheet exists before startup is published. Clean only interrupted LUT reviews.
+            try { LutBatch.discardInterruptedReviews(this@LatentApp) }
+            catch (e: SecurityException) { Journal.w("latent", "LUT cache cleanup unavailable", e) }
             Journal.i("latent", "engine ready: ${FilmEngine.catalog.films.size} films, ${FilmEngine.catalog.papers.size} papers, ${FilmEngine.catalog.luts.size} LUTs")
             // the catalogue is read after the engine: a saved look names film stocks
             val library = Library(this@LatentApp)

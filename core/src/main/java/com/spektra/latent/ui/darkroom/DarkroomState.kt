@@ -25,6 +25,10 @@ import com.spektra.latent.data.CreativeSource
 import com.spektra.latent.engine.DevelopCancelled
 import com.spektra.latent.engine.FilmEngine
 import com.spektra.latent.engine.LinearImage
+import com.spektra.latent.engine.ReferenceMatch
+import com.spektra.latent.engine.CubeDraft
+import com.spektra.latent.engine.LutProfile
+import com.spektra.latent.engine.LutTexture
 import com.spektra.latent.gl.Placement
 import com.spektra.latent.gl.PhotoPreviewRenderer
 import com.spektra.latent.model.Look
@@ -39,7 +43,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -69,6 +72,12 @@ class DarkroomState(
     private val proxies = PhotoProxyStore.get(app)
     private var sourceIdentity = ""
     private var exactJob: Job? = null
+    private var warming: Job? = null
+    private var urgent = false
+    internal var exactRunning by mutableStateOf(false)
+        private set
+    internal var exactFailed by mutableStateOf(false)
+        private set
     private var busy = false
     private var picking = false
     var exact by mutableStateOf(false)
@@ -120,7 +129,8 @@ class DarkroomState(
         warningFormat = format
         highlights = null
         highlightOverlay = null
-        if (format != null) requestExact()
+        cancelExact()
+        if (format != null) requestExact() else scheduleExact()
     }
 
     var proofGate by mutableStateOf(floatArrayOf(0f,0f,1f,0f,1f,1f,0f,1f))
@@ -143,7 +153,8 @@ class DarkroomState(
     private var viewH = 0f
     private var saving: Job? = null
     private var loading: Job? = null
-    private data class SourceKey(val aspect: String, val lensShading: Boolean)
+    private data class SourceKey(val aspect: String, val lensShading: Boolean, val generation: Long)
+    private fun sourceKey(l: Look) = SourceKey(l.aspect, l.lensShading, loadGeneration)
     private val sourceLock = Any()
     @Volatile private var loadedSource: SourceKey? = null
     private var proofSource: LinearImage? = null
@@ -153,9 +164,10 @@ class DarkroomState(
     private var creativeSource: LinearImage? = null
     @Volatile private var loadGeneration = 0L
     private var proofJob: Job? = null
-    // declared before init: the collector started there reads it at once
-    private data class Want(val look: Look, val sharp: Boolean, val adjustmentsOnly: Boolean, val viewRevision: Long)
-    private var viewRevision = 0L
+    // Reference identity distinguishes A -> B -> A, even when StateFlow skips B.
+    private class Want(val look: Look, val sharp: Boolean, val adjustmentsOnly: Boolean,
+                       val key: SourceKey, val gesture: Long)
+    private var gesture = 0L
     private val wants = MutableStateFlow<Want?>(null)
     @Volatile private var disposed = false
 
@@ -173,7 +185,7 @@ class DarkroomState(
     private fun load(l: Look) {
         loading?.cancel()
         val generation = ++loadGeneration
-        val key = SourceKey(l.aspect, l.lensShading)
+        val key = sourceKey(l)
         loading = scope.launch(Dispatchers.IO) {
             try {
                 proxies.acquire(frame, key.aspect, key.lensShading, PREVIEW_EDGE).use { image ->
@@ -215,7 +227,6 @@ class DarkroomState(
     fun showAdjustmentsOnly(on: Boolean) {
         if (on == adjustmentsOnly) return
         adjustmentsOnly = on
-        viewRevision++
         comparing = false
         // Do not display a stale film result in the adjustment workspace.
         proof = null
@@ -252,12 +263,27 @@ class DarkroomState(
         wantProof()   // the settled look deserves the sharper proof
     }
 
+    /** The sync preview must read the edit the photographer just saw, not the last debounced revision. */
+    internal suspend fun prepareSync(): Boolean {
+        if (disposed) return false
+        commit()
+        val expected = settled
+        val pending = saving
+        if (pending?.isActive == true) {
+            // Keep the scheduled save as a fallback if navigation cancels this coroutine.
+            library.saveLook(frame.id, expected)
+            pending.cancel()
+        }
+        return !disposed && look == expected && library.frame(frame.id)?.look == expected
+    }
+
     internal fun syncPersisted(next: Look) {
         // Do not reset a hand edit while its debounced write is in flight.
         if (next == settled || saving?.isActive == true) return
         change(next)
         settled = next
         history()
+        wantProof()
     }
 
     /** Apply a tool edit to the open preview, with the same undo history as a hand edit. */
@@ -385,53 +411,50 @@ class DarkroomState(
         wantProof()
     }
 
-    /** Candidate browsing and export take priority over automatic exact proofs. */
+    /** Give exports priority, but don't leave the stock page on a draft indefinitely. */
     fun previewActivity(pickingStocks: Boolean, exporting: Boolean) {
         if (picking == pickingStocks && busy == exporting) return
-        picking = pickingStocks; busy = exporting
-        exactJob?.cancel()
-        FilmEngine.cancelProof()
-        if ((!picking || warningFormat != null) && !busy && look == settled && !adjustmentsOnly) scheduleExact(Want(look, true, false, viewRevision))
+        picking = pickingStocks
+        busy = exporting
+        if (busy) cancelExact() else if (!exactRunning && !exactFailed) scheduleExact()
     }
-
-    // ---- the proof
 
     private fun rebate(l: Look) = l.rebate(shooting, Library.frameSeed(frame), frame.number)
 
-    /** Asks for a proof of the current look; the newest request wins, an older one under way is stopped. */
     private fun wantProof() {
         val l = look
-        // Every darkroom frame is a photo render, including a plain frame
-        // without film edge/date. The previous exact proof stays visible while
-        // the latest look is rendered.
-        val want = Want(l, l == settled, adjustmentsOnly, viewRevision)
-        if (wants.value == want) return
+        val key = sourceKey(l)
+        val sharp = l == settled
+        val old = wants.value
+        if (old != null && old.look == l && old.sharp == sharp && old.key == key &&
+            old.adjustmentsOnly == adjustmentsOnly) return
         proofing = true
         exact = false
         highlights = null
         highlightOverlay = null
-        exactJob?.cancel()
-        // Stop the previous render before publishing its replacement. Publishing
-        // first could let the worker start the new render and cancel that one.
-        FilmEngine.cancelProof()
-        wants.value = want
+        cancelExact()
+        // load() calls show() when the requested proxy is ready. Never block a
+        // newer request by polling for a source whose load may have been cancelled.
+        if (loadedSource != key) {
+            wants.value = null
+            return
+        }
+        if (sharp || old == null || old.sharp || old.key != key || old.adjustmentsOnly != adjustmentsOnly ||
+            old.look.film != l.film || old.look.paper != l.paper || old.look.scan != l.scan ||
+            old.look.lutTexture.enabled != l.lutTexture.enabled ||
+            old.look.format != l.format || old.look.edge != l.edge || old.look.date != l.date) gesture++
+        wants.value = Want(l, sharp, adjustmentsOnly, key, gesture)
     }
 
-    private suspend fun proofs() = wants.collectLatest { want ->
-        if (want == null) return@collectLatest
-        // the original may still be being read, or read again in a new shape
-        val key = SourceKey(want.look.aspect, want.look.lensShading)
-        while (loadedSource != key) delay(60)
-        while (!disposed && wants.value == want) {
-            currentCoroutineContext().ensureActive()
+    // One in flight + one conflated pending request. Debouncing every slider
+    // tick with collectLatest used to starve the preview for a whole gesture.
+    private suspend fun proofs(): Nothing = wants.collect { want ->
+        if (want == null) return@collect
+        while (!disposed && wants.value === want) {
             try {
-                delay(16) // coalesce events faster than the display refresh
-                makeProof(want, key)
+                makeProof(want, want.key)
                 break
             } catch (e: DevelopCancelled) {
-                // A leaving screen can also cancel the shared proof lane. If
-                // this is still the latest request, retry instead of leaving
-                // the last picture on screen with proofing stuck forever.
                 currentCoroutineContext().ensureActive()
                 delay(24)
             }
@@ -441,42 +464,66 @@ class DarkroomState(
     private suspend fun makeProof(want: Want, key: SourceKey) {
         try {
             val l = want.look
+            // A pointwise cube would silently drop the spatial controls during a drag.
+            // Use one native pass, including the rebate, both while editing and at rest.
+            val textured = !want.adjustmentsOnly && l.lutTexture.enabled && l.lut
             val order = l.photoOrder(seed = 0L)
-            val cube = if (want.adjustmentsOnly) null else
+            val cube = if (textured || want.adjustmentsOnly) null else
                 PhotoLutCache.ready(order, PhotoLutCache.WORK_SIZE)
                     ?: PhotoLutCache.get(app, order, PhotoLutCache.SAMPLE_SIZE)
             currentCoroutineContext().ensureActive()
+            if (wants.value?.gesture != want.gesture) return
             val identity = synchronized(sourceLock) { sourceIdentity }
-            val source = inputFor(l, key, if (want.sharp) PROOF_EDGE else DRAFT_EDGE, want.adjustmentsOnly) ?: return
-            val bitmap = source.use {
+            val edge = when {
+                !want.sharp -> DRAFT_EDGE
+                textured -> EXACT_EDGE
+                else -> PROOF_EDGE
+            }
+            val source = inputFor(l, key, edge, want.adjustmentsOnly) ?: return
+            val plate = if (textured) source.use {
+                currentCoroutineContext().ensureActive()
+                if (wants.value?.gesture != want.gesture) return
+                developPlate(l, it, FilmEngine.PROOF)
+            } else null
+            val bitmap = plate?.image ?: source.use {
                 // Scene sliders reuse the same composed float proxy and GPU upload.
                 renderer.render(it, "$identity:${if (want.adjustmentsOnly) "original" else l.creative}:${it.width}x${it.height}", l, cube,
-                    want.adjustmentsOnly, if (want.sharp) PROOF_EDGE else DRAFT_EDGE)
+                    want.adjustmentsOnly, edge)
             }
-            val border = if (want.adjustmentsOnly || rebate(l).idle) null else decorated
+            val border = if (textured || want.adjustmentsOnly || rebate(l).idle) null else decorated
             // Keep the last rendered rebate/date in place while the GPU updates
             // the photograph inside its existing gate. Exact proof replaces it atomically.
-            val compatible = border?.takeIf { !l.edge.open && it.look.aspect == l.aspect && it.look.format == l.format && it.look.edge == l.edge }
+            val compatible = border?.takeIf { !l.edge.open && it.look.aspect == l.aspect && it.look.format == l.format &&
+                it.look.edge == l.edge && it.look.date == l.date && it.look.film == l.film }
             val composed = compatible?.let { decorateProxy(bitmap, it) }
-            val image = (composed ?: bitmap).asImageBitmap()
+            val output = composed ?: bitmap
             if (composed != null) bitmap.recycle()
-            main.post {
-                if (!disposed && wants.value == want && loadedSource == key) {
-                    val keepDecorated = !want.adjustmentsOnly && !rebate(l).idle && compatible == null && decorated != null
-                    if (!keepDecorated) {
-                        proof = image
-                        proofGate = compatible?.gate ?: WHOLE_GATE.copyOf()
-                        proofSourceQuad = compatible?.quad ?: PhotoComparison.identity()
-                        proofDateBounds = compatible?.dates ?: floatArrayOf()
-                    } else { if (composed != null) composed.recycle() else bitmap.recycle() }
+            var published = false
+            try {
+                withContext(Dispatchers.Main.immediate) {
+                    val latest = wants.value
+                    if (disposed || loadedSource != key || latest?.gesture != want.gesture) return@withContext
+                    // A frame already in flight may advance the same drag, but
+                    // never cross a commit, a source change or a mode change.
+                    val borderShown = plate ?: if (composed != null) compatible else null
+                    if (plate != null) decorated = plate.takeUnless { rebate(l).idle }
+                    proof = output.asImageBitmap()
+                    published = true
+                    proofGate = borderShown?.gate ?: WHOLE_GATE
+                    proofSourceQuad = borderShown?.quad ?: PhotoComparison.identity()
+                    proofDateBounds = borderShown?.dates ?: floatArrayOf()
                     ready = true
                     failure = null
                     placement = clamp(placement)
-                    proofing = false
-                    exact = false
-                } else if (composed != null) composed.recycle() else bitmap.recycle()
+                    if (latest === want) {
+                        proofing = false
+                        exact = textured && want.sharp
+                        scheduleExact()
+                    }
+                }
+            } finally {
+                if (!published) output.recycle()
             }
-            if (want.sharp && !want.adjustmentsOnly) scheduleExact(want)
         } catch (e: DevelopCancelled) {
             throw e
         } catch (e: CancellationException) {
@@ -489,13 +536,40 @@ class DarkroomState(
                 } }
             }
         } catch (e: OutOfMemoryError) {
-            main.post { if (!disposed && wants.value == want) proofing = false }
+            main.post { if (!disposed && wants.value === want) {
+                proofing = false
+                failure = tr(R.string.ui_0405)
+            } }
+        }
+    }
+
+    /** Use the composed input, never the displayed print or a previous film. The fit
+     * reads the scene before finishing; both review halves include the same finish. */
+    internal suspend fun matchProof(l: Look, match: ReferenceMatch? = null, strength: Float = 1f,
+                                    beforeFinish: Boolean = false) = withContext(Dispatchers.Default) {
+        val finish = if (beforeFinish) Look() else l
+        val source = checkNotNull(inputFor(l, sourceKey(l), ReferenceMatch.EDGE, originalOnly = false))
+        source.use {
+            ReferenceMatch.proof(it, l.photoGrade(), l.exposure, finish.finish(), finish.finishTable(), match, strength)
+        }
+    }
+
+    internal suspend fun cubeThumbnail(l: Look, cube: CubeDraft, profile: LutProfile) = withContext(Dispatchers.Default) {
+        val source = checkNotNull(inputFor(l, sourceKey(l), 144, originalOnly = false))
+        source.use { cube.proof(it, l.photoGrade(), l.exposure, l.finish(), l.finishTable(), profile) }
+    }
+
+    internal suspend fun cubeProof(l: Look, cube: CubeDraft, profile: LutProfile) = withContext(Dispatchers.Default) {
+        val source = checkNotNull(inputFor(l, sourceKey(l), ReferenceMatch.EDGE, originalOnly = false))
+        source.use {
+            val grade = l.photoGrade(); val finish = l.finish(); val table = l.finishTable()
+            ReferenceMatch.proof(it, grade, l.exposure, finish, table) to cube.proof(it, grade, l.exposure, finish, table, profile)
         }
     }
 
     /** Inspect the input of the curve on a small display proxy, independent of curve output. */
     internal suspend fun curveHistogram(l: Look): Array<IntArray>? = withContext(Dispatchers.Default) {
-        val source = inputFor(l, SourceKey(l.aspect, l.lensShading), 256, originalOnly = true) ?: return@withContext null
+        val source = inputFor(l, sourceKey(l), 256, originalOnly = true) ?: return@withContext null
         val neutral = Look()
         source.use { image ->
             val display = FilmEngine.adjustPhoto(image, l.grade(0f), neutral.finish(), neutral.finishTable())
@@ -507,58 +581,135 @@ class DarkroomState(
         }
     }
 
+    /** Mutations of the proof scheduler, including publication, run on main. */
     fun requestExact() {
-        if (!busy && !adjustmentsOnly) scheduleExact(Want(look, look == settled, false, viewRevision), force = true)
+        if (disposed || busy || adjustmentsOnly || exactRunning || (exact && !needsInspection())) return
+        urgent = true
+        scheduleExact()
     }
 
-    private fun scheduleExact(want: Want, force: Boolean = false) {
-        if (disposed || wants.value != want) return
+    private fun needsInspection() = warningFormat != null && highlights == null
+
+    private fun cancelExact() {
+        urgent = false
+        warming?.cancel()
         exactJob?.cancel()
-        val checkFormat = warningFormat
-        if ((!force && picking && checkFormat == null && rebate(want.look).idle) || busy || disposed) return
-        exactJob = scope.launch(Dispatchers.Default) {
+        if (exactRunning) FilmEngine.cancelProof()
+        exactRunning = false
+        exactFailed = false
+    }
+
+    private fun scheduleExact() {
+        val want = wants.value ?: return
+        if (disposed || busy || proofing || !want.sharp || want.adjustmentsOnly || exactRunning ||
+            (exact && !needsInspection())) return
+        val format = warningFormat
+        val immediate = urgent
+        urgent = false
+        exactFailed = false
+        exactJob?.cancel()
+        exactJob = scope.launch(Dispatchers.Main.immediate) {
+            if (!immediate) delay(if (picking && format == null && rebate(want.look).idle) 1100L else 650L)
+            exactRunning = true
             try {
-                delay(650)
-                if (disposed || wants.value != want || (!force && picking && checkFormat == null && rebate(want.look).idle) || busy) return@launch
-                val l = want.look
-                val key = SourceKey(l.aspect, l.lensShading)
-                // Refine the cube once per conversion. Ordinary scene adjustments reuse it.
-                PhotoLutCache.get(app, l.photoOrder(0L), PhotoLutCache.WORK_SIZE, interactive = false)
-                currentCoroutineContext().ensureActive()
-                val source = inputFor(l, key, EXACT_EDGE, false) ?: return@launch
-                val gate = rebate(l).pictureGate(source.width, source.height)
-                val quad = rebate(l).pictureSource(source.width, source.height)
-                val dates = rebate(l).dateBounds(source.width, source.height, l.formatUm / 1000f)
-                val renderContext = currentCoroutineContext()
-                var inspection: com.spektra.latent.data.HighlightMask? = null
-                val bitmap = source.use { copy ->
-                    val order = l.photoOrder(frame.id * 7919L + 1L, shooting, Library.frameSeed(frame), frame.number)
-                    if (checkFormat == null) FilmEngine.develop(copy, l.photoGrade(), order,
-                        l.finish(), l.finishTable(), lane = FilmEngine.PROOF)
-                    else FilmEngine.proofFloat(copy, l.photoGrade(), order, l.finish(), l.finishTable()).use { pixels ->
-                        val preview = pixels.display(0)
-                        try {
-                            inspection = HighlightCheck.inspect(pixels, checkFormat, gate, dates, drawMask = true) { renderContext.ensureActive() }
-                            preview
-                        } catch (e: Throwable) { preview.recycle(); throw e }
-                    }
+                try {
+                    renderExact(want, format)
+                } catch (_: DevelopCancelled) {
+                    // The shared native proof lane may be stopped by a screen
+                    // that is closing. Retry once only if we still own this job.
+                    delay(48)
+                    renderExact(want, format)
                 }
-                if (!renderContext.isActive) { bitmap.recycle(); inspection?.overlay?.recycle(); return@launch }
-                main.post {
-                    if (!disposed && wants.value == want && loadedSource == key && (force || !picking || checkFormat != null || !rebate(l).idle) && !busy) {
-                        decorated = if (rebate(l).idle) null else Decorated(bitmap, l, gate, quad, dates)
-                        proof = bitmap.asImageBitmap(); proofGate = gate; proofSourceQuad = quad
-                        proofDateBounds = dates; exact = true; placement = clamp(placement)
-                        if (warningFormat == checkFormat) {
-                            highlights = inspection?.report
-                            highlightOverlay = inspection?.overlay?.asImageBitmap()
-                        } else inspection?.overlay?.recycle()
-                    } else { bitmap.recycle(); inspection?.overlay?.recycle() }
+                if (want.look.lutTexture.enabled && want.look.lut) return@launch
+                // Only subsequent interactive frames use the denser cube.
+                // Baking it is never a prerequisite for a full-engine proof.
+                warming = scope.launch(Dispatchers.Default) {
+                    delay(1000)
+                    try {
+                        PhotoLutCache.get(app, want.look.photoOrder(0L), PhotoLutCache.WORK_SIZE, interactive = false)
+                    } catch (e: CancellationException) { throw e
+                    } catch (e: Exception) { Journal.w(TAG, "optional preview cube unavailable", e)
+                    } catch (_: OutOfMemoryError) { /* keep using the sample cube */ }
                 }
-            } catch (_: DevelopCancelled) {
             } catch (e: CancellationException) { throw e
-            } catch (e: Exception) { Journal.w(TAG, "exact proof deferred; GPU proxy remains available", e)
-            } catch (_: OutOfMemoryError) { /* keep the inexpensive proxy */ }
+            } catch (e: Exception) {
+                ensureActive()
+                exactFailed = true
+                Journal.w(TAG, "exact proof unavailable; keeping the proxy", e)
+            } catch (_: OutOfMemoryError) {
+                ensureActive()
+                exactFailed = true
+            } finally {
+                if (isActive) exactRunning = false
+            }
+        }
+    }
+
+    /** Same seed, geometry and finish as export. Compare bypasses *both* grain sources. */
+    private fun developPlate(l: Look, copy: LinearImage, lane: Int, format: PrintFormat? = null,
+                             inspect: ((com.spektra.latent.data.HighlightMask) -> Unit)? = null,
+                             checkpoint: () -> Unit = {}): Decorated {
+        val order = l.photoOrder(frame.printSeed, shooting, Library.frameSeed(frame), frame.number)
+        val edge = order.rebate
+        val gate = edge.pictureGate(copy.width, copy.height)
+        val quad = edge.pictureSource(copy.width, copy.height)
+        val dates = edge.dateBounds(copy.width, copy.height, l.formatUm / 1000f)
+        val bitmap = if (format == null) FilmEngine.develop(copy, l.photoGrade(), order,
+            l.finish(), l.finishTable(), lane = lane)
+        else FilmEngine.proofFloat(copy, l.photoGrade(), order, l.finish(), l.finishTable()).use { pixels ->
+            inspect?.invoke(HighlightCheck.inspect(pixels, format, gate, dates, drawMask = true) { checkpoint() })
+            pixels.display(0)
+        }
+        return Decorated(bitmap, l, gate, quad, dates)
+    }
+
+    /** Temporary comparison, never a change to the recipe, preview scheduler or undo stack. */
+    internal suspend fun pureLutProof(l: Look): ImageBitmap? = withContext(Dispatchers.Default) {
+        if (disposed || !l.lut || !l.lutTexture.enabled) return@withContext null
+        val clean = l.copy(lutTexture = LutTexture(true, 0f, 0f, 0f))
+        try {
+            val source = inputFor(clean, sourceKey(clean), EXACT_EDGE, false) ?: return@withContext null
+            source.use {
+                ensureActive()
+                developPlate(clean, it, FilmEngine.THUMB).image.asImageBitmap()
+            }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { Journal.w(TAG, "LUT comparison unavailable", e); null }
+        catch (_: OutOfMemoryError) { null }
+    }
+
+    private suspend fun renderExact(want: Want, format: PrintFormat?) {
+        val l = want.look
+        var result: Decorated? = null
+        var inspection: com.spektra.latent.data.HighlightMask? = null
+        var published = false
+        try {
+            withContext(Dispatchers.Default) {
+                val source = checkNotNull(inputFor(l, want.key, EXACT_EDGE, false))
+                source.use { copy ->
+                    ensureActive()
+                    result = developPlate(l, copy, FilmEngine.PROOF, format, { inspection = it }) { ensureActive() }
+                }
+            }
+            currentCoroutineContext().ensureActive()
+            if (disposed || busy || wants.value !== want || loadedSource != want.key || warningFormat != format) return
+            val print = checkNotNull(result)
+            decorated = if (rebate(l).idle) null else print
+            proof = print.image.asImageBitmap()
+            proofGate = print.gate
+            proofSourceQuad = print.quad
+            proofDateBounds = print.dates
+            highlights = inspection?.report
+            highlightOverlay = inspection?.overlay?.asImageBitmap()
+            published = true
+            exact = true
+            placement = clamp(placement)
+        } finally {
+            // Also runs if cancellation discards a completed withContext result.
+            if (!published) {
+                result?.image?.recycle()
+                inspection?.overlay?.recycle()
+            }
         }
     }
 
@@ -573,8 +724,10 @@ class DarkroomState(
             moveTo(corners[0], corners[1]); for (i in 1..3) lineTo(corners[i * 2], corners[i * 2 + 1]); close()
         }
         canvas.clipPath(path)
-        if (border.dates.size == 4) canvas.clipOutRect(border.dates[0] * output.width, border.dates[1] * output.height,
-            border.dates[2] * output.width, border.dates[3] * output.height)
+        for (i in 0..border.dates.size - 4 step 4) {
+            canvas.clipOutRect(border.dates[i] * output.width, border.dates[i + 1] * output.height,
+                border.dates[i + 2] * output.width, border.dates[i + 3] * output.height)
+        }
         canvas.drawBitmap(photo, matrix, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG))
         return output
     }
@@ -617,13 +770,16 @@ class DarkroomState(
         // whatever the ruler was doing when the person left counts as done
         commit()
         disposed = true
-        saving?.cancel()
+        // Flush the pending write, not the difference from the opening snapshot:
+        // undo can restore that snapshot after an intermediate edit was persisted.
+        if (saving?.isActive == true) {
+            saving?.cancel()
+            val toSave = settled
+            app.scope.launch { library.saveLook(frame.id, toSave) }
+        }
         loading?.cancel()
-        exactJob?.cancel()
+        cancelExact()
         proofJob?.cancel()
-        FilmEngine.cancelProof()
-        val toSave = settled
-        if (toSave != frame.look) app.scope.launch { library.saveLook(frame.id, toSave) }
         renderer.release()
         // the proof loop may still hold it for a moment: it is closed once that loop has ended
         app.scope.launch(Dispatchers.Default) {

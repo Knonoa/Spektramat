@@ -79,17 +79,19 @@ internal fun clearThumbnailMemory() { thumbs.evictAll() }
 
 /** A picture file from the library's own storage, decoded off the main thread and remembered. */
 @Composable
-fun FileImage(file: File, modifier: Modifier = Modifier, scale: ContentScale = ContentScale.Crop) {
-    var image by remember(file.path) { mutableStateOf(thumbs.get(file.path)) }
-    LaunchedEffect(file.path) {
+fun FileImage(file: File, modifier: Modifier = Modifier, scale: ContentScale = ContentScale.Crop, photoId: Long? = null) {
+    // When a batch is rendering, keep the last decoded revision of this exact photo
+    // in its cell. Never show a recycled cell's image for a different photo.
+    var image by remember(photoId ?: file.path) { mutableStateOf(thumbs.get(file.path)) }
+    LaunchedEffect(file.path, photoId) {
+        thumbs.get(file.path)?.let { image = it; return@LaunchedEffect }
         // A migrated exact preview may still be rendering after startup.
         // Keep this row alive until its versioned file is atomically written.
         while (!file.exists()) delay(250)
-        if (image == null) {
-            image = withContext(Dispatchers.IO) {
-                BitmapFactory.decodeFile(file.path)?.asImageBitmap()?.also { thumbs.put(file.path, it) }
-            }
+        val decoded = withContext(Dispatchers.IO) {
+            BitmapFactory.decodeFile(file.path)?.asImageBitmap()?.also { thumbs.put(file.path, it) }
         }
+        if (decoded != null) image = decoded
     }
     val shown = image
     if (shown != null) {
@@ -103,6 +105,8 @@ fun FileImage(file: File, modifier: Modifier = Modifier, scale: ContentScale = C
 
 @Stable
 internal class SheetEntry {
+    val controls = com.spektra.latent.integration.FilinActions()
+    var assistantEnabled by mutableStateOf(false)
     var visible by mutableStateOf(false)
     var title by mutableStateOf<String?>(null)
     var onDismiss: () -> Unit = {}
@@ -110,7 +114,8 @@ internal class SheetEntry {
     var foot by mutableStateOf<(@Composable RowScope.() -> Unit)?>(null)
 }
 
-internal class ToastEntry(val id: Int, val text: String, val detail: String?) {
+internal class ToastEntry(val id: Int, val text: String, val detail: String?,
+                          val action: String?, val onAction: (() -> Unit)?) {
     var leaving by mutableStateOf(false)
 }
 
@@ -125,9 +130,9 @@ class Overlays {
     private var next = 0
 
     /** A short message that leaves by itself. [detail] is set smaller beside it: a name, a size. */
-    fun toast(text: String, detail: String? = null) {
+    fun toast(text: String, detail: String? = null, action: String? = null, onAction: (() -> Unit)? = null) {
         if (toasts.size >= 3) toasts.removeAt(0)
-        toasts += ToastEntry(next++, text, detail)
+        toasts += ToastEntry(next++, text, detail, action, onAction)
     }
 }
 
@@ -150,7 +155,9 @@ fun Sheet(
 ) {
     val host = LocalOverlays.current
     val entry = remember { SheetEntry() }
+    val assistantEnabled = com.spektra.latent.integration.LocalFilinActions.current != null
     SideEffect {
+        entry.assistantEnabled = assistantEnabled
         entry.visible = visible
         entry.title = title
         entry.onDismiss = onDismiss
@@ -199,80 +206,86 @@ private fun SheetLayer(entry: SheetEntry) {
     }
     if (!entry.visible && shown.value == 0f) return
     BackHandler(enabled = entry.visible) { entry.onDismiss() }
-    val scrim = Ink.Scrim
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .drawBehind { drawRect(scrim.copy(alpha = scrim.alpha * shown.value.coerceIn(0f, 1f))) }
-                .clickable(remember { MutableInteractionSource() }, indication = null, enabled = entry.visible, onClick = { entry.onDismiss() }),
-        )
-        Column(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .imePadding()
-                .navigationBarsPadding()
-                // over the page as the pages' own glass is: a glass's distance from every edge, clear of the cutouts
-                .padding(start = GAP + leftInset(), end = GAP + rightInset(), bottom = GAP)
-                .widthIn(max = LocalScale.current.sheet)
-                .fillMaxWidth()
-                .heightIn(max = minOf(maxHeight * .78f, 720.dp))
-                .onSizeChanged { height = it.height }
-                .offset { IntOffset(0, ((1f - shown.value) * (height + 60.dp.toPx()) + pulled).roundToInt()) }
-                .glass(28.dp, GlassTone.Strong)
-                // the panel itself swallows taps so they do not reach the scrim
-                .clickable(remember { MutableInteractionSource() }, indication = null, onClick = {})
-                .semantics { entry.title?.let { paneTitle = it } },
-        ) {
-            val line2 = Ink.Line2
+    val actions = com.spektra.latent.integration.LocalFilinActions
+    androidx.compose.runtime.CompositionLocalProvider(actions provides entry.controls.takeIf { entry.assistantEnabled && entry.visible }) {
+        val scrim = Ink.Scrim
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             Box(
                 Modifier
-                    .fillMaxWidth()
-                    .height(22.dp)
-                    .pointerInput(Unit) {
-                        detectVerticalDragGestures(
-                            onDragEnd = {
-                                if (pulled > 90.dp.toPx()) entry.onDismiss()
-                                else scope.launch {
-                                    val back = Animatable(pulled)
-                                    back.animateTo(0f, tween(260, easing = Motion.Ease)) { pulled = value }
-                                }
-                            },
-                        ) { change, dy ->
-                            change.consume()
-                            pulled = (pulled + dy).coerceAtLeast(0f)
-                        }
-                    }
-                    .drawBehind {
-                        val w = 38.dp.toPx()
-                        drawRoundRect(
-                            line2, Offset(center.x - w / 2, center.y - 2.dp.toPx()), androidx.compose.ui.geometry.Size(w, 4.dp.toPx()),
-                            androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
-                        )
-                    },
+                    .fillMaxSize()
+                    .drawBehind { drawRect(scrim.copy(alpha = scrim.alpha * shown.value.coerceIn(0f, 1f))) }
+                    .clickable(remember { MutableInteractionSource() }, indication = null, enabled = entry.visible, onClick = { entry.onDismiss() }),
             )
-            val title = entry.title
-            if (title != null) {
-                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Txt(title, Type.title, Modifier.weight(1f))
-                    IconButton(Glyph.Close, tr(R.string.ui_0035), { entry.onDismiss() })
-                }
-            }
             Column(
                 Modifier
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = 20.dp, end = 20.dp, bottom = 20.dp, top = if (title == null) 2.dp else 0.dp),
-                content = entry.content,
-            )
-            val foot = entry.foot
-            if (foot != null) {
-                Hairline()
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    content = foot,
+                    .align(Alignment.BottomCenter)
+                    .imePadding()
+                    .navigationBarsPadding()
+                    // over the page as the pages' own glass is: a glass's distance from every edge, clear of the cutouts
+                    .padding(start = GAP + leftInset(), end = GAP + rightInset(), bottom = GAP)
+                    .widthIn(max = LocalScale.current.sheet)
+                    .fillMaxWidth()
+                    .heightIn(max = minOf(maxHeight * .78f, 720.dp))
+                    .onSizeChanged { height = it.height }
+                    .offset { IntOffset(0, ((1f - shown.value) * (height + 60.dp.toPx()) + pulled).roundToInt()) }
+                    .glass(28.dp, GlassTone.Strong)
+                    // the panel itself swallows taps so they do not reach the scrim
+                    .clickable(remember { MutableInteractionSource() }, indication = null, onClick = {})
+                    .semantics { entry.title?.let { paneTitle = it } },
+            ) {
+                val line2 = Ink.Line2
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(22.dp)
+                        .pointerInput(Unit) {
+                            detectVerticalDragGestures(
+                                onDragEnd = {
+                                    if (pulled > 90.dp.toPx()) entry.onDismiss()
+                                    // A busy sheet may refuse dismissal. Bring its controls
+                                    // back into reach instead of leaving it offscreen.
+                                    scope.launch {
+                                        val back = Animatable(pulled)
+                                        back.animateTo(0f, tween(260, easing = Motion.Ease)) { pulled = value }
+                                    }
+                                },
+                            ) { change, dy ->
+                                change.consume()
+                                pulled = (pulled + dy).coerceAtLeast(0f)
+                            }
+                        }
+                        .drawBehind {
+                            val w = 38.dp.toPx()
+                            drawRoundRect(
+                                line2, Offset(center.x - w / 2, center.y - 2.dp.toPx()), androidx.compose.ui.geometry.Size(w, 4.dp.toPx()),
+                                androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
+                            )
+                        },
                 )
+                val title = entry.title
+                if (title != null) {
+                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Txt(title, Type.title, Modifier.weight(1f))
+                        com.spektra.latent.integration.FilinDock()
+                        IconButton(Glyph.Close, tr(R.string.ui_0035), { entry.onDismiss() })
+                    }
+                }
+                Column(
+                    Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = 20.dp, end = 20.dp, bottom = 20.dp, top = if (title == null) 2.dp else 0.dp),
+                    content = entry.content,
+                )
+                val foot = entry.foot
+                if (foot != null) {
+                    Hairline()
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        content = foot,
+                    )
+                }
             }
         }
     }
@@ -284,7 +297,7 @@ private fun Toast(entry: ToastEntry, onGone: () -> Unit) {
     val shown = remember { Animatable(0f) }
     LaunchedEffect(entry) {
         shown.animateTo(1f, tween(if (reduced) 0 else 450, easing = Motion.Ease))
-        delay(if (entry.text.length > 18) 3600 else 2400)
+        delay(if (entry.onAction != null) 6500 else if (entry.text.length > 18) 3600 else 2400)
         entry.leaving = true
         shown.animateTo(0f, tween(if (reduced) 0 else 220, easing = Motion.EaseIn))
         onGone()
@@ -306,8 +319,19 @@ private fun Toast(entry: ToastEntry, onGone: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Lamp()
-        Txt(entry.text, Type.body.copy(fontSize = 13.sp, lineHeight = 19.sp), Modifier.weight(1f, fill = false), color = Ink.GlassText, maxLines = 4)
-        if (entry.detail != null) Txt(entry.detail, Type.numSmall, color = Ink.GlassDim)
+        Column(Modifier.weight(1f, fill = false)) {
+            Txt(entry.text, Type.body.copy(fontSize = 13.sp, lineHeight = 19.sp), color = Ink.GlassText, maxLines = 4)
+            if (!entry.detail.isNullOrBlank()) Txt(entry.detail, Type.label, color = Ink.GlassDim, maxLines = 3)
+        }
+        if (entry.action != null && entry.onAction != null) {
+            Btn(entry.action, {
+                if (!entry.leaving) {
+                    entry.leaving = true
+                    onGone()
+                    entry.onAction()
+                }
+            }, kind = BtnKind.Line, size = BtnSize.Small)
+        }
     }
 }
 

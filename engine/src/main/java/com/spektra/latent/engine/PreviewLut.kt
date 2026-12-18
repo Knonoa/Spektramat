@@ -48,7 +48,7 @@ class PreviewLut private constructor(
             val id = Native.newVideoLut()
             try {
                 Native.bakePreviewLut(id, order.film, order.paper, order.scanFilm,
-                    order.floats(), order.model.floats(), size)?.let { throw IOException(it) }
+                    order.pointwiseFloats(), order.model.floats(), size)?.let { throw IOException(it) }
                 val metadata = JSONObject()
                     .put("mode", "PHOTO_VIEWFINDER_LUT")
                     .put("reference_commit", PhotoModel.REFERENCE_COMMIT)

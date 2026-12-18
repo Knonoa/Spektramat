@@ -1,0 +1,111 @@
+<resources>
+    <string name="news_name">Outtake News</string>
+    <string name="news_show">Broadcast</string>
+    <string name="news_copy">Captions</string>
+    <string name="news_template">Template</string>
+    <string name="news_desk">News desk</string>
+    <string name="news_field">Live report</string>
+    <string name="news_split">Split screen</string>
+    <string name="news_evening">China · Evening</string>
+    <string name="news_morning">Japan · Morning</string>
+    <string name="news_weather">US · Weather</string>
+    <string name="news_six">UK · News at Six</string>
+    <string name="news_sport">China · Sports</string>
+    <string name="news_travel">Japan · Travel</string>
+    <string name="news_host">On-air team</string>
+    <string name="news_pose">Expression and pose</string>
+    <string name="news_read">With script</string>
+    <string name="news_present">Introduce</string>
+    <string name="news_laugh">Laugh</string>
+    <string name="news_report">Live report</string>
+    <string name="news_point_up">Point up</string>
+    <string name="news_search">Look out</string>
+    <string name="news_listen">Listen in</string>
+    <string name="news_shocked">In shock</string>
+    <string name="news_doubt">Question</string>
+    <string name="news_inspect">Inspect</string>
+    <string name="news_facepalm">Facepalm</string>
+    <string name="news_analyze">Analyze</string>
+    <string name="news_skeptic">Skeptical</string>
+    <string name="news_giggle">Giggle</string>
+    <string name="news_address">On camera</string>
+    <string name="news_notes">Read notes</string>
+    <string name="news_glasses">Double take</string>
+    <string name="news_gasp">Gasp</string>
+    <string name="news_greet">Welcome</string>
+    <string name="news_delight">Delighted</string>
+    <string name="news_applaud">Applaud</string>
+    <string name="news_smile_read">With notes</string>
+    <string name="news_frame">Frame it</string>
+    <string name="news_thumbs_up">Thumbs up</string>
+    <string name="news_point">Point to screen</string>
+    <string name="news_check_rain">Test for rain</string>
+    <string name="news_smile">Smile</string>
+    <string name="news_shrug">Shrug</string>
+    <string name="news_shade">Look ahead</string>
+    <string name="news_serious">Serious</string>
+    <string name="news_think">Reflect</string>
+    <string name="news_exasperated">Exasperated</string>
+    <string name="news_tie">Loosen tie</string>
+    <string name="news_tablet">With tablet</string>
+    <string name="news_celebrate">Celebrate</string>
+    <string name="news_explain">Explain</string>
+    <string name="news_verify">Check stats</string>
+    <string name="news_camera">Take a photo</string>
+    <string name="news_cards">Opening</string>
+    <string name="news_guide">To the screen</string>
+    <string name="news_wrap">Sign off</string>
+    <string name="news_album">Choose from device</string>
+    <string name="news_roll">This project</string>
+    <string name="news_size">Photo framing</string>
+    <string name="news_fit">Fit entire photo</string>
+    <string name="news_fill">Fill frame</string>
+    <string name="news_note">Only the original is used. A separate JPEG is created on this device without changing your edits or flags.</string>
+    <string name="news_tag">News label</string>
+    <string name="news_headline">Headline</string>
+    <string name="news_detail">Subheading</string>
+    <string name="news_credit">Location or credit</string>
+    <string name="news_optional">Optional</string>
+    <string name="news_reset">Restore sample copy</string>
+    <string name="news_desk_head">PHOTOGRAPHER INSISTS IT WAS IN FOCUS</string>
+    <string name="news_desk_detail">Reporters have been unable to locate the focus for comment.</string>
+    <string name="news_field_head">WITNESS SAYS IT LOOKED BETTER IN PERSON</string>
+    <string name="news_field_detail">The moment has since passed. No reshoot is expected.</string>
+    <string name="news_split_head">847 PHOTOS TAKEN. THIS ONE MADE THE CUT.</string>
+    <string name="news_split_detail">The other 846 will not be released to the public.</string>
+    <string name="news_failed">Export failed. Check free space and try again.</string>
+    <!-- A regional broadcast starts in its own language, irrespective of editor locale. -->
+    <string name="news_evening_head" translatable="false">珍贵画面曝光，拍摄者拒绝重拍</string>
+    <string name="news_evening_detail" translatable="false">当事人表示，同样的效果很难再拍一次。</string>
+    <string name="news_morning_head" translatable="false">決定的瞬間、撮れた？</string>
+    <string name="news_morning_detail" translatable="false">撮影者「肉眼では見えました」</string>
+    <string name="news_weather_head" translatable="false">PATCHY FOCUS EXPECTED</string>
+    <string name="news_weather_detail" translatable="false">Conditions may improve with a faster shutter.</string>
+    <string name="news_six_head" translatable="false">Photographer stands by picture</string>
+    <string name="news_six_detail" translatable="false">An inquiry into what it shows is under way.</string>
+    <string name="news_sport_head" translatable="false">选手已完赛，照片还没追上</string>
+    <string name="news_sport_detail" translatable="false">本台记者在终点找到了焦点</string>
+    <string name="news_travel_head" translatable="false">東京タワー、指に隠れる</string>
+    <string name="news_travel_detail" translatable="false">旅の思い出は指先に</string>
+
+    <string name="news_us">US</string>
+    <string name="news_uk">UK</string>
+    <string name="news_kr">Korea</string>
+    <string name="news_jp">Japan</string>
+    <string name="news_cn">China</string>
+    <string name="news_plus">Wild</string>
+    <string name="news_coast">UK · Coast Watch</string>
+    <string name="news_finance">China · Markets</string>
+    <string name="news_metro">Japan · Rail</string>
+    <string name="news_seoul">Korea · Seoul</string>
+    <string name="news_pop">Korea · K-pop</string>
+    <string name="news_busan">Korea · Food</string>
+    <string name="news_paws">Paw News</string>
+    <string name="news_orbit">Galaxy News</string>
+    <string name="news_pen">Raise pen</string>
+    <string name="news_stop">Hold on</string>
+    <string name="news_salute">Wave goodbye</string>
+    <string name="news_recap">Make a point</string>
+    <string name="news_shuffle">Shuffle captions</string>
+    <string name="news_undo">Undo shuffle</string>
+</resources>

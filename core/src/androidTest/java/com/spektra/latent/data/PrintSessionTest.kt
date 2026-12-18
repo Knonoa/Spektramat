@@ -8,6 +8,7 @@ import android.net.Uri
 import com.spektra.latent.LatentApp
 import com.spektra.latent.Startup
 import com.spektra.latent.model.Look
+import com.spektra.latent.ui.queueGroups
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,6 +24,15 @@ import java.io.File
 /** Navigation reconnects to the background desk; this never orders a real export. */
 @RunWith(AndroidJUnit4::class)
 class PrintSessionTest {
+    @Test fun aSavedVersionPrintHasItsOwnLabelAndNeverAnimatesTheCurrentEdit() = withDesk { desk, frame ->
+        val snapshot = frame.look.copy(contrast = -35f)
+        val job = PrintJob(34L, frame, snapshot, frame.longEdge, versionName = "Night")
+        desk.jobs += job
+        assertEquals("${frame.name} · Night", job.title)
+        assertEquals(snapshot, job.look)
+        assertNull(desk.workbenchJob(frame.id))
+    }
+
     @Test fun returningToAFrameRestoresItsTimelineAndFadeUntilAcknowledged() = withDesk { desk, frame ->
         val job = PrintJob(101L, frame, frame.look, frame.longEdge)
         job.state = PrintJob.State.Working
@@ -44,6 +54,33 @@ class PrintSessionTest {
         assertSame("Completion must remain available for its final UI notification", job, desk.workbenchJob(frame.id))
         returned.animation.acknowledged = true
         assertNull("An already shown completion must not restart on the next visit", desk.workbenchJob(frame.id))
+    }
+
+    @Test fun projectBatchHasOneGroupAndNeverTakesOverTheSinglePhotoEditor() = withDesk { desk, frame ->
+        val other = frame.copy(id = frame.id - 1, look = frame.look.copy(exposure = 1f))
+        desk.orderBatch(listOf(frame, other), 0, PrintFormat.JPEG)
+        val orders = desk.jobs.takeLast(2)
+        assertNotNull(orders.first().batch)
+        assertEquals(orders.first().batch, orders.last().batch)
+        assertEquals(listOf(frame.look, other.look), orders.map { it.look })
+        assertTrue(orders.all { desk.workbenchJob(it.frame.id) == null && it.animation.acknowledged })
+        orders.forEach { desk.stop(it); desk.dismiss(it) }
+    }
+
+    @Test fun activeGroupsStayTogetherAndSinglesRemainSeparateAsJobsFinish() = withDesk { _, frame ->
+        fun job(id: Long, batch: String? = null) = PrintJob(id, frame, frame.look, 0, batch = batch)
+        val a = job(1, "A").apply { state = PrintJob.State.Cancelled }
+        val single = job(2)
+        val b = job(3, "B").apply { state = PrintJob.State.Failed("test") }
+        val other = job(4).apply { state = PrintJob.State.Cancelled }
+        val last = job(5, "A")
+        val all = listOf(a, single, b, other, last)
+        fun groups() = queueGroups(all).map { it.map { item -> item.id } }
+        assertEquals(listOf(listOf(2L), listOf(1L, 5L), listOf(4L), listOf(3L)), groups())
+        single.state = PrintJob.State.Cancelled
+        assertEquals(listOf(listOf(1L, 5L), listOf(4L), listOf(3L), listOf(2L)), groups())
+        last.state = PrintJob.State.Failed("test")
+        assertEquals(listOf(listOf(1L, 5L), listOf(4L), listOf(3L), listOf(2L)), groups())
     }
 
     @Test fun otherFramesAndStoppedJobsDoNotAttachToTheWorkbench() = withDesk { desk, frame ->

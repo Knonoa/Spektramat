@@ -1,0 +1,16 @@
+<resources>
+    <string name="match_short">Match</string>
+    <string name="match_title">Match reference colors</string>
+    <string name="match_tools_short">Looks</string>
+    <string name="match_tools">Match, fit &amp; import</string>
+    <string name="match_hint">Choose 1–12 photos with a consistent look. Match shadow, midtone and highlight colors while keeping the light in this photo. No film stock needed.</string>
+    <string name="match_pick">Choose reference photos</string>
+    <string name="match_name">Match %1$02d</string>
+    <string name="match_before">Before · no film</string>
+    <string name="match_after">Drag to compare · Match</string>
+    <string name="match_change">Reselect</string>
+    <string name="match_dedup">Duplicate photos count once.</string>
+    <string name="match_ref">Reference %1$d</string>
+    <string name="match_no_gain">Not enough tonal range or no reliable change. Try another photo or reference.</string>
+    <string name="match_note">Relative spectra are estimates. Saves a 33³ LUT with texture off. Other edits stay. Preview excludes borders and dates.</string>
+</resources>

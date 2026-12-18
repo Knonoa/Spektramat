@@ -45,9 +45,11 @@ class PrintJob internal constructor(val id: Long, val frame: Frame, val look: Lo
                                     internal val strip: FilmStrip? = null,
                                     internal val stripLooks: List<Look> = emptyList(),
                                     internal val cameraCapture: Boolean = false,
-                                    internal val outputKey: String? = null) {
-    internal val animation = PrintAnimation()
-    val title: String get() = strip?.let { "${it.mode.label} · ${it.name}" } ?: frame.name
+                                    internal val outputKey: String? = null,
+                                    internal val versionName: String? = null) {
+    // A project export belongs to the queue, not to the interactive single-print timeline.
+    internal val animation = PrintAnimation().apply { if (batch != null || versionName != null) acknowledged = true }
+    val title: String get() = strip?.let { "${it.mode.label} · ${it.name}" } ?: versionName?.let { "${frame.name} · $it" } ?: frame.name
 
     sealed interface State {
         data object Waiting : State
@@ -157,7 +159,8 @@ class PrintDesk internal constructor(context: Context, private val scope: Corout
 
     fun order(frame: Frame, look: Look, longEdge: Int, format: PrintFormat = PrintFormat.JPEG,
               checkHighlights: Boolean = app.getSharedPreferences("appearance", Context.MODE_PRIVATE).getBoolean(HIGHLIGHT_PREF, false),
-              batch: String? = null): PrintJob = enqueue(frame, look, longEdge, format, checkHighlights, batch)
+              batch: String? = null, versionName: String? = null): PrintJob =
+        enqueue(frame, look, longEdge, format, checkHighlights, batch, versionName = versionName)
 
     /** Automatic camera prints use the queue badge without taking over the workbench. */
     internal fun orderCapture(frame: Frame): PrintJob {
@@ -169,7 +172,9 @@ class PrintDesk internal constructor(context: Context, private val scope: Corout
     /** A batch is written to the queue once, then its members render in order. */
     fun orderBatch(frames: List<Frame>, longEdge: Int, format: PrintFormat, batch: String? = null) {
         val check = app.getSharedPreferences("appearance", Context.MODE_PRIVATE).getBoolean(HIGHLIGHT_PREF, false)
-        val added = frames.map { PrintJob(nextId++, it, it.look, if (longEdge == 0) it.longEdge else longEdge, format, check, batch, persistent = true, outputKey = newOutputKey()) }
+        if (frames.isEmpty()) return
+        val group = batch ?: UUID.randomUUID().toString()
+        val added = frames.map { PrintJob(nextId++, it, it.look, if (longEdge == 0) it.longEdge else longEdge, format, check, group, persistent = true, outputKey = newOutputKey()) }
         jobs.addAll(added)
         persist()
         start(added)
@@ -193,8 +198,8 @@ class PrintDesk internal constructor(context: Context, private val scope: Corout
     }
 
     private fun enqueue(frame: Frame, look: Look, longEdge: Int, format: PrintFormat, check: Boolean, batch: String?,
-                        cameraCapture: Boolean = false): PrintJob {
-        val job = PrintJob(nextId++, frame, look, longEdge, format, check, batch, persistent = true, cameraCapture = cameraCapture, outputKey = newOutputKey())
+                        cameraCapture: Boolean = false, versionName: String? = null): PrintJob {
+        val job = PrintJob(nextId++, frame, look, longEdge, format, check, batch, persistent = true, cameraCapture = cameraCapture, outputKey = newOutputKey(), versionName = versionName)
         if (cameraCapture) job.animation.acknowledged = true
         jobs += job
         persist()
@@ -245,7 +250,7 @@ class PrintDesk internal constructor(context: Context, private val scope: Corout
         }
         val frame = library.frame(job.frame.id) ?: return null
         jobs.remove(job)
-        return enqueue(frame, job.look, job.longEdge, job.format, job.checkHighlights, job.batch, job.cameraCapture)
+        return enqueue(frame, job.look, job.longEdge, job.format, job.checkHighlights, job.batch, job.cameraCapture, job.versionName)
     }
 
     internal fun dismiss(job: PrintJob) {
@@ -284,7 +289,7 @@ class PrintDesk internal constructor(context: Context, private val scope: Corout
                 } else emptyList()
                 val job = PrintJob(id, frame, look, o.optInt("edge"), PrintFormat.valueOf(o.getString("format")),
                     o.optBoolean("check"), o.optString("batch").ifBlank { null }, persistent = true, strip = strip, stripLooks = stripLooks,
-                    cameraCapture = o.optBoolean("cameraCapture"),
+                    cameraCapture = o.optBoolean("cameraCapture"), versionName = o.optString("versionName").ifBlank { null },
                     outputKey = o.optString("outputKey").takeIf { KEY.matches(it) })
                 job.state = when (o.optString("state")) {
                     "done" -> {
@@ -328,6 +333,7 @@ class PrintDesk internal constructor(context: Context, private val scope: Corout
                 .put("format", j.format.name).put("check", j.checkHighlights).put("batch", j.batch ?: "")
                 .put("cameraCapture", j.cameraCapture)
             j.outputKey?.let { o.put("outputKey", it) }
+            j.versionName?.let { o.put("versionName", it) }
             j.strip?.let {
                 o.put("strip", it.toJson()).put("stripLooks", JSONArray(j.stripLooks.map { look -> look.toJson().toString() }))
             }
@@ -375,7 +381,7 @@ class PrintDesk internal constructor(context: Context, private val scope: Corout
                 return@withLock
             }
             // the big pixels for the indicator: cheap, and independent of the print itself
-            if (background?.activityVisible != false) indicator = scope.launch(Dispatchers.IO) {
+            if (job.batch == null && background?.activityVisible != false) indicator = scope.launch(Dispatchers.IO) {
                 try {
                     val (before, after) = bigPixels(job.frame, job.look)
                     if (!job.stopped) {

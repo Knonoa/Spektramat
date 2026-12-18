@@ -119,7 +119,7 @@ internal data class FilmStrip(
     fun backFor(look: Look): DateBack? {
         if (!usesViewerGeometry || viewingEdge == StripEdge.Clean) return null
         if (!(profile?.format ?: Format.of(look.format)).hasDateBack) return null
-        return (dateBack ?: look.date).takeIf { it.on }
+        return (dateBack ?: look.date).takeIf { it.on && it.opacity > 0f }
     }
 
     val rollCode: String get() = "R" + Math.floorMod(name.hashCode(), 10_000).toString().padStart(4, '0')

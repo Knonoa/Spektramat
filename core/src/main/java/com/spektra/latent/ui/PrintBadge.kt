@@ -68,6 +68,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.spektra.latent.data.PrintDesk
 import com.spektra.latent.data.PrintJob
@@ -98,11 +99,45 @@ import kotlin.math.sin
  * away by itself.
  */
 @Composable
-fun PrintOverlay(desk: PrintDesk, activeFrame:Long?=null) {
+fun PrintOverlay(desk: PrintDesk, activeFrame: Long? = null, batchBottom: Dp? = null,
+                 onQueue: () -> Unit = {}) {
     val jobs = desk.jobs
     val job = jobs.firstOrNull { !it.badgeHidden && it.state is PrintJob.State.Working }
         ?: jobs.firstOrNull { !it.badgeHidden && it.state is PrintJob.State.Waiting }
         ?: jobs.lastOrNull { !it.badgeHidden && !it.stopped }
+    // One compact indicator for the group, not a succession of individual five-second badges.
+    // Key it by batch so progress updates do not reset the final dismissal timer.
+    val batch = job?.batch
+    if (batch != null) {
+        val group = jobs.filter { it.batch == batch }
+        val running = group.any { it.active }
+        val done = group.count { it.state is PrintJob.State.Done }
+        val label = tr(if (running) R.string.flow_progress else R.string.flow_complete, done, group.size)
+        LaunchedEffect(batch, running) {
+            if (!running) {
+                kotlinx.coroutines.delay(5000)
+                group.forEach { it.badgeHidden = true }
+            }
+        }
+        Box(Modifier.fillMaxSize()) {
+            val placement = if (batchBottom == null) Modifier.align(Alignment.TopEnd)
+                .padding(top = topInset(), end = GAP + rightInset())
+            else Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset() + batchBottom)
+            Row(placement.glass(22.dp, GlassTone.Strong).pressable(onClick = {
+                if (!running) group.forEach { it.badgeHidden = true }
+                onQueue()
+            })
+                .semantics { contentDescription = tr(R.string.ui_0222) + ": " + label }
+                .height(42.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (running) Glyph.Download else if (done == group.size) Glyph.Check else Glyph.Info,
+                    tint = if (!running && done < group.size) Ink.Rec else Ink.Accent, size = 17.dp)
+                Gap(width = 6.dp)
+                Txt(label, Type.label, color = Ink.GlassText)
+                Icon(Glyph.Chevron, tint = Ink.GlassDim, size = 16.dp)
+            }
+        }
+        return
+    }
     var opened by remember { mutableStateOf<Long?>(null) }
     val open = job != null && opened == job.id
     val state = job?.state
@@ -117,7 +152,7 @@ fun PrintOverlay(desk: PrintDesk, activeFrame:Long?=null) {
 
     Box(Modifier.fillMaxSize()) {
         AnimatedVisibility(
-            visible = job != null && (job.cameraCapture || activeFrame != job.frame.id || job.state is PrintJob.State.Failed || job.state is PrintJob.State.Done),
+            visible = job != null && (job.cameraCapture || job.versionName != null || activeFrame != job.frame.id || job.state is PrintJob.State.Failed || job.state is PrintJob.State.Done),
             modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 70.dp, end = 4.dp),
             enter = fadeIn(tween(120)) + scaleIn(spring(0.6f, 520f), initialScale = 0.4f, transformOrigin = TransformOrigin(1f, 0f)),
             exit = fadeOut(tween(200)) + scaleOut(tween(200), targetScale = 0.6f, transformOrigin = TransformOrigin(1f, 0f)),

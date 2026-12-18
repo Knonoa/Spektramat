@@ -1,8 +1,8 @@
 # Route guard: a photo result must enter the exact engine, never a table renderer.
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$source = Join-Path $project 'app\src\main\java'
-$bad = Get-ChildItem -LiteralPath $source -Filter '*.kt' -Recurse |
+$source = Join-Path $project 'core\src\main\java'
+$bad = Get-ChildItem -LiteralPath $source, (Join-Path $project 'app\src\main\java') -Filter '*.kt' -Recurse |
     Select-String -Pattern 'FilmEngine\.renderFast\s*\('
 if ($bad) {
     $bad | ForEach-Object { Write-Error "$($_.Path):$($_.LineNumber): photo source calls renderFast" }

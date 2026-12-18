@@ -15,6 +15,8 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <deque>
+#include <fstream>
 #include <memory>
 #include <mutex>
 #include <sstream>
@@ -34,6 +36,10 @@
 #include "lt_preview.hpp"
 #include "lt_photo_preview.hpp"
 #include "lut_stock.hpp"
+#include "lut_texture_finish.hpp"
+#include "lut_hald.hpp"
+#include "reference_stock.hpp"
+#include "stock_lab.hpp"
 #include "parallel.hpp"
 #include "spektra_engine.hpp"
 #include "overscan.hpp"
@@ -164,7 +170,7 @@ spk::Engine& thumb_engine() {
 // The film outside the frame and the date back, as the Kotlin side sends them.
 // strings: format, mode, gate, holes, edge text, date style, date text, data text, date placement, date corner.
 // numbers: edge on, camera seed, frame seed, frame number, fog, leaks, f-number,
-//          date on, date size, date EV, data line inside the frame.
+//          date on, date size, date EV, data in frame; optional leaks, glow, opacity.
 const int kRebateStrings = 10;
 const int kRebateNumbers = 11;
 bool read_rebate(JNIEnv* env, jobjectArray jstrings, jfloatArray jnumbers, spk::RenderParams& p) {
@@ -213,7 +219,12 @@ bool read_rebate(JNIEnv* env, jobjectArray jstrings, jfloatArray jnumbers, spk::
         d.leaks = std::clamp(double(effects[0]), 0.0, 1.0);
         d.glow = std::clamp(double(effects[1]), 0.0, 1.0);
     }
-    if (d.text.empty() && d.data_text.empty()) d.active = false;
+    if (env->GetArrayLength(jnumbers) >= 14) {
+        float alpha = 1.f;
+        env->GetFloatArrayRegion(jnumbers, 13, 1, &alpha);
+        if (std::isfinite(alpha)) d.opacity = std::clamp(double(alpha), 0.0, 1.0);
+    }
+    if (d.opacity == 0.0 || (d.text.empty() && d.data_text.empty())) d.active = false;
     return true;
 }
 
@@ -259,17 +270,44 @@ struct LutEntry {
 std::mutex g_lut_mutex;
 std::vector<LutEntry> g_lut_entries;
 spk::lut::Library g_luts;
+std::string g_custom_dir;
+// Only three imported tables stay resident. Each renderer holds its own
+// shared_ptr, so eviction cannot invalidate an in-flight print.
+std::deque<std::pair<std::string, std::shared_ptr<const spk::lut::Cube>>> g_imports;
+
+std::shared_ptr<const spk::lut::Cube> read_import(const std::string& path, std::string& error, int profile = 0) {
+    if (profile < 0 || profile/10 > 7 || profile%10 > 3) { error = "invalid LUT profile"; return {}; }
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    const auto bytes = file.tellg();
+    if (bytes <= 0 || bytes > 16 * 1024 * 1024) { error = "missing or oversized cube"; return {}; }
+    file.seekg(0);
+    std::string text((size_t)bytes, ' ');
+    if (!file.read(text.data(), bytes)) { error = "cannot read cube"; return {}; }
+    auto cube = std::make_shared<spk::lut::Cube>();
+    if (spk::lut::is_png(text)) {
+        if (!spk::lut::parse_hald(text, *cube, error)) return {};
+    } else if (!spk::lut::parse_cube(text, *cube, error, spk::lut::CubeOrder::StandardRedFastest)) return {};
+    cube->input = profile/10;
+    cube->output = profile%10;
+    cube->monochrome = spk::lut::neutral_output_grid(*cube);
+    return cube;
+}
 jobject g_asset_manager = nullptr;   // a global reference: cubes are read long after init
 
-// The `look` block PrintOrder sends, in its order. The last float is how much
-// of a LUT stock's look is taken; the spectral engine never reads it.
-constexpr int kLookFloats = 16;
-constexpr int kLookIntensity = 15;
+using spk::lut::kLookFloats;
+using spk::lut::kLookIntensity;
 
-// False unless the block is whole and the LUT intensity in range.
-bool read_look(JNIEnv* env, jfloatArray block, float look[kLookFloats]) {
-    return block && read_floats(env, block, look, kLookFloats) && std::isfinite(look[kLookIntensity]) &&
-           look[kLookIntensity] >= 0.0f && look[kLookIntensity] <= 2.0f;
+// Point/bake routes accept both PrintOrder versions but never apply spatial effects.
+bool read_look(JNIEnv* env, jfloatArray block, float (&look)[kLookFloats],
+               spk::LutTextureParams* texture = nullptr) {
+    if (!block) return false;
+    const int count = env->GetArrayLength(block);
+    if (count != spk::lut::kLegacyLookFloats && count != kLookFloats) return false;
+    env->GetFloatArrayRegion(block, 0, count, look);
+    if (env->ExceptionCheck()) return false;
+    std::fill(look + count, look + kLookFloats, 0.f);
+    spk::LutTextureParams ignored;
+    return spk::lut::decode_look(look, count, texture ? *texture : ignored);
 }
 
 // An asset's first `limit` bytes as text; empty when it cannot be read whole.
@@ -325,7 +363,7 @@ void load_lut_entries(AAssetManager* mgr) {
 }
 
 // The cube of a LUT stock, read now if it has not been read yet. Null and
-// `error` when there is none, or when its file is not one 3D table.
+// `error` when there is none, or when its file cannot be parsed.
 std::shared_ptr<const spk::lut::Cube> lut_cube(JNIEnv* env, const std::string& stock, std::string& error) {
     error.clear();
     if (auto cube = g_luts.get(stock)) return cube;
@@ -334,6 +372,28 @@ std::shared_ptr<const spk::lut::Cube> lut_cube(JNIEnv* env, const std::string& s
     AAssetManager* mgr = AAssetManager_fromJava(env, assets);
     std::lock_guard<std::mutex> lock(g_lut_mutex);
     if (auto cube = g_luts.get(stock)) return cube;
+    if (stock.starts_with("lut:user:")) {
+        for (const auto& [id, cube] : g_imports) if (id == stock) return cube;
+        // Default IDs are unchanged. A non-default ID pins its I/O profile
+        // even in old recipes, queued prints and archived variants.
+        auto hash = stock.substr(9);
+        int profile = 0;
+        if (hash.size()==68 && hash[0]=='p' && hash[3]==':' &&
+            hash[1]>='0' && hash[1]<='7' && hash[2]>='0' && hash[2]<='3') {
+            profile = (hash[1]-'0')*10 + hash[2]-'0';
+            hash.erase(0,4);
+        }
+        if (hash.size() != 64 || hash.find_first_not_of("0123456789abcdef") != std::string::npos) {
+            error = "invalid imported LUT id";
+            return {};
+        }
+        auto cube = read_import(g_custom_dir + "/" + hash + ".cube", error, profile);
+        if (cube) {
+            g_imports.emplace_back(stock, cube);
+            if (g_imports.size() > 3) g_imports.pop_front();
+        }
+        return cube;
+    }
     const std::string stem = stock.substr(strlen(spk::lut::kPrefix));
     if (!spk::lut::valid_stem(stem)) { error = "there is no LUT called '" + stem + "'"; return nullptr; }
     const std::string text = read_asset(mgr, "luts/" + stem + ".cube", 64u * 1024 * 1024);
@@ -343,7 +403,7 @@ std::shared_ptr<const spk::lut::Cube> lut_cube(JNIEnv* env, const std::string& s
 }
 
 // One picture through a LUT stock, in place of the film and its paper: the
-// scene grade, the manual EV, the cube at its intensity, the stock's grain,
+// scene grade, the manual EV, the cube at its intensity, grain or custom texture,
 // then the finishing and the encoding the spectral path's last step runs.
 // `rgba8` (sRGB), `f16` (rows of `stride` bytes) and `floats` (w * h * 3) name
 // where the result goes; one of them.
@@ -370,6 +430,12 @@ std::string render_lut_stock(const spk::lut::Cube& cube, const float* source, in
     lt::grade_image(grade, source, graded.data(), w, h);
     float to_output[9];
     spk::lut::to_output_matrix(p.output_color_space, to_output);
+    // Texture uses linear sRGB luminance, highlight thresholds and spill colour.
+    // Apply the output matrix afterwards so a change of export gamut cannot
+    // change the appearance of the grain or halo. Leave the legacy path alone.
+    const bool convert_after = p.lut_texture.active() && p.output_color_space != "sRGB";
+    constexpr float identity[9] = {1,0,0, 0,1,0, 0,0,1};
+    const float* working = convert_after ? identity : to_output;
     const float gain = std::exp2(p.exposure_ev);
     std::atomic<bool> stopped{false};
     spk::parallel_for(h, [&](int y0, int y1) {
@@ -377,16 +443,30 @@ std::string render_lut_stock(const spk::lut::Cube& cube, const float* source, in
         for (size_t i = (size_t)y0 * w; i < (size_t)y1 * w; ++i) {
             float scene[3], out[3];
             for (int c = 0; c < 3; ++c) scene[c] = graded[3 * i + c] * gain;
-            spk::lut::stock_point(cube, scene, to_output, p.lut_intensity, out);
+            spk::lut::stock_point(cube, scene, working, p.lut_intensity, out);
             for (int c = 0; c < 3; ++c) planes[c][i] = out[c];
         }
     });
     if (stopped.load()) return "cancelled";
-    // the grain is over the colour, before the finishing, as a film's is over its own
+    // Release full-frame RGB scratch before spatial passes and edge layout.
+    std::vector<float>().swap(graded);
+    std::vector<float>().swap(cut);
     float* const colour[3] = {planes[0].data(), planes[1].data(), planes[2].data()};
-    if (p.grain_active &&
-        !spk::lut::apply_grain(cube.grain, p.grain_amount, p.film_format_mm, std::max(w, h), p.seed, colour, w, h, cancel))
+    if (!spk::lut::apply_texture_finish(cube, p, colour, w, h, static_cast<float>(long_mm), cancel))
         return "cancelled";
+    if (convert_after) {
+        spk::parallel_for(h, [&](int y0, int y1) {
+            if (cancel()) { stopped.store(true); return; }
+            for (size_t i = size_t(y0) * w; i < size_t(y1) * w; ++i) {
+                const float r = colour[0][i], g = colour[1][i], b = colour[2][i];
+                for (int c = 0; c < 3; ++c) {
+                    const float* m = to_output + 3 * c;
+                    colour[c][i] = m[0] * r + m[1] * g + m[2] * b;
+                }
+            }
+        });
+        if (stopped.load()) return "cancelled";
+    }
     if (p.overscan.active || p.date.active) {
         spk::OverscanLayout layout;
         std::string error;
@@ -443,7 +523,7 @@ extern "C" {
 
 #define NATIVE(ret, name) JNIEXPORT ret JNICALL Java_com_spektra_latent_engine_Native_##name
 
-NATIVE(jstring, init)(JNIEnv* env, jobject, jobject assetManager) {
+NATIVE(jstring, init)(JNIEnv* env, jobject, jobject assetManager, jstring directory) {
     static std::mutex mutex;
     static bool ready = false;
     static std::string failure;
@@ -475,12 +555,56 @@ NATIVE(jstring, init)(JNIEnv* env, jobject, jobject assetManager) {
     read("fonts/texgyreheroscn-regular.otf", ctx.fonts.condensed);
     read("fonts/DejaVuSansMono-Bold.ttf", ctx.fonts.mono_bold);
     // the LUT stocks: what assets/luts holds; their tables are read when first worn
+    g_custom_dir = str(env, directory);
     load_lut_entries(mgr);
     if (g_asset_manager) env->DeleteGlobalRef(g_asset_manager);
     g_asset_manager = env->NewGlobalRef(assetManager);
     ready = true;
     LOGI("engine ready: %zu films, %zu papers, %zu LUTs", ctx.data.films.size(), ctx.data.papers.size(), g_lut_entries.size());
     return nullptr;
+}
+
+NATIVE(jintArray, validateCube)(JNIEnv* env, jobject, jstring path) {
+    try {
+        std::string error;
+        auto cube = read_import(str(env, path), error);
+        if (cube) {
+            const jint fields[] = {cube->size, (jint)(cube->curves.size()/3), cube->three_dl_bits, cube->hald_level};
+            auto result = env->NewIntArray(4);
+            if (result) env->SetIntArrayRegion(result, 0, 4, fields);
+            return result;
+        }
+        throw_io(env, error);
+    } catch (const std::exception& e) { throw_io(env, e.what()); }
+    return nullptr;
+}
+
+NATIVE(jfloatArray, estimateSpectra)(JNIEnv* env, jobject, jfloatArray colors) {
+    try {
+        float rgb[9];
+        if (!colors || env->GetArrayLength(colors) != 9) throw std::string("invalid reference colours");
+        env->GetFloatArrayRegion(colors, 0, 9, rgb);
+        auto spectra = spk::reference::estimate(spk::EngineContext::instance().data, rgb);
+        auto output = env->NewFloatArray((jsize)spectra.size());
+        if (output) env->SetFloatArrayRegion(output, 0, (jsize)spectra.size(), spectra.data());
+        return output;
+    } catch (const std::string& e) { throw_io(env, e); }
+      catch (const std::exception& e) { throw_io(env, e.what()); }
+    return nullptr;
+}
+
+NATIVE(void, registerReference)(JNIEnv* env, jobject, jstring stock, jstring base, jfloatArray values,
+                                 jfloat contrast, jfloat chroma, jfloat strength, jfloat biasEv) {
+    try {
+        const auto id = str(env, stock);
+        spk::reference::Spectra spectra;
+        if (!id.starts_with("ref:") || !values || env->GetArrayLength(values) != (jsize)spectra.size())
+            throw std::string("invalid reference stock");
+        env->GetFloatArrayRegion(values, 0, (jsize)spectra.size(), spectra.data());
+        auto& data = spk::EngineContext::instance().data;
+        data.add_reference(id, spk::reference::derive(data, str(env, base), spectra, contrast, chroma, strength, biasEv));
+    } catch (const std::string& e) { throw_io(env, e); }
+      catch (const std::exception& e) { throw_io(env, e.what()); }
 }
 
 NATIVE(jstring, catalog)(JNIEnv* env, jobject) {
@@ -869,6 +993,111 @@ NATIVE(jstring, display)(JNIEnv* env, jobject, jlong id, jobject bitmap) {
     return error.empty() ? nullptr : jstr(env, error);
 }
 
+// Common last mile for JPEG, float proofs and 1:1 tiles. Android RGB connectors
+// can clip against the *source* gamut. Keep extended samples signed until the
+// adapted linear RGB matrix has run, exactly as for the interactive preview.
+NATIVE(jstring, displayRegion)(JNIEnv* env, jobject, jlong id, jint x, jint y, jstring space,
+                               jboolean encoded, jfloatArray matrix, jobject bitmap) {
+    const auto src = image(id);
+    AndroidBitmapInfo info{};
+    float m[9];
+    if (!src || !space || !bitmap || !read_floats(env, matrix, m, 9) ||
+        AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS ||
+        info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 || !info.width || !info.height ||
+        x < 0 || y < 0 || (int64_t)x + info.width > src->width || (int64_t)y + info.height > src->height)
+        return jstr(env, "invalid display region");
+    for (float v : m) if (!std::isfinite(v)) return jstr(env, "invalid display transform");
+    const std::string name = str(env, space);
+    try { spk::output_color_space(name); } catch (const std::string& e) { return jstr(env, e); }
+    const bool srgb = name == "sRGB";
+    const std::string display = "sRGB";
+    void* pixels = nullptr;
+    if (AndroidBitmap_lockPixels(env, bitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS)
+        return jstr(env, "bitmap could not be written");
+    try {
+        spk::parallel_for((int)info.height, [&](int begin, int end) {
+            for (int row = begin; row < end; ++row) {
+                const float* in = src->rgb.data() + ((size_t)(y + row) * src->width + x) * 3;
+                auto* out = static_cast<uint8_t*>(pixels) + (size_t)row * info.stride;
+                for (uint32_t col = 0; col < info.width; ++col, in += 3, out += 4) {
+                    float rgb[3];
+                    if (!srgb) {
+                        for (int c = 0; c < 3; ++c) rgb[c] = encoded ? spk::output_decode(in[c], name) : in[c];
+                    }
+                    for (int c = 0; c < 3; ++c) {
+                        float value = srgb ? in[c] : m[3*c]*rgb[0] + m[3*c+1]*rgb[1] + m[3*c+2]*rgb[2];
+                        value = std::isfinite(value) ? std::clamp(value, 0.f, 1.f) : 0.f;
+                        if (!srgb || !encoded) value = spk::output_encode(value, display);
+                        out[c] = (uint8_t)(value * 255.f + .5f);
+                    }
+                    out[3] = 255;
+                }
+            }
+        });
+    } catch (const std::exception& e) {
+        AndroidBitmap_unlockPixels(env, bitmap);
+        return jstr(env, e.what());
+    }
+    AndroidBitmap_unlockPixels(env, bitmap);
+    return nullptr;
+}
+
+// Unpublished fit or staged file. Keep the same grade, EV, SDR boundary and finish as a print.
+static jstring preview_cube(JNIEnv* env, jlong id, jfloatArray jgrade, jfloat exposure,
+                            jbyteArray draft, jstring path, jint profile, jfloat intensity, jfloatArray jfinish, jfloatArray jtable, jobject bitmap) {
+    auto img = image(id);
+    float grade[lt::kGradeFloats], finish[lt::kFinishFloats];
+    std::vector<float> table(lt::kFinishTableFloats);
+    AndroidBitmapInfo info{};
+    if (!img || img->width > 640 || img->height > 640 || !std::isfinite(exposure) ||
+        !(intensity >= 0 && intensity <= 1) || !read_floats(env, jgrade, grade, lt::kGradeFloats) ||
+        !read_floats(env, jfinish, finish, lt::kFinishFloats) || !read_floats(env, jtable, table.data(), lt::kFinishTableFloats) ||
+        !bitmap || AndroidBitmap_getInfo(env, bitmap, &info) || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
+        (int)info.width != img->width || (int)info.height != img->height || info.stride != info.width*4)
+        return jstr(env, "invalid match proof");
+    std::string error;
+    void* pixels = nullptr;
+    try {
+        spk::lut::Cube cube;
+        std::shared_ptr<const spk::lut::Cube> external;
+        if (path) {
+            external = read_import(str(env, path), error, profile);
+            if (!external) throw error;
+        } else if (draft) {
+            const jsize bytes = env->GetArrayLength(draft);
+            if (bytes < 1 || bytes > (1<<20)) throw std::string("invalid draft size");
+            std::string text(bytes, ' ');
+            env->GetByteArrayRegion(draft, 0, bytes, reinterpret_cast<jbyte*>(text.data()));
+            if (!spk::lut::parse_cube(text, cube, error, spk::lut::CubeOrder::StandardRedFastest)) throw error;
+            if (cube.size != 33) throw std::string("invalid draft grid");
+        } else {
+            cube.size = 2;
+            cube.rgb.resize(24); // intensity 0 selects the bare scene in stock_point
+        }
+        spk::RenderParams p;
+        p.exposure_ev = exposure;
+        p.grain_active = false;
+        p.lut_intensity = (draft || path) ? intensity : 0.f;
+        if (AndroidBitmap_lockPixels(env, bitmap, &pixels)) return jstr(env, "cannot write match proof");
+        error = render_lut_stock(external ? *external : cube, img->rgb.data(), img->width, img->height, grade, p, finish, table.data(),
+                                 static_cast<uint8_t*>(pixels), nullptr, info.stride, nullptr, [] { return false; });
+    } catch (const std::string& e) { error = e; }
+      catch (const std::exception& e) { error = e.what(); }
+    if (pixels) AndroidBitmap_unlockPixels(env, bitmap);
+    return error.empty() ? nullptr : jstr(env, error);
+}
+
+NATIVE(jstring, matchProof)(JNIEnv* env, jobject, jlong id, jfloatArray jgrade, jfloat exposure,
+                            jbyteArray draft, jfloat intensity, jfloatArray jfinish, jfloatArray jtable, jobject bitmap) {
+    return preview_cube(env, id, jgrade, exposure, draft, nullptr, 0, intensity, jfinish, jtable, bitmap);
+}
+
+NATIVE(jstring, cubeProof)(JNIEnv* env, jobject, jlong id, jfloatArray jgrade, jfloat exposure,
+                          jstring path, jint profile, jfloatArray jfinish, jfloatArray jtable, jobject bitmap) {
+    if (!path) return jstr(env, "missing LUT file");
+    return preview_cube(env, id, jgrade, exposure, nullptr, path, profile, 1.f, jfinish, jtable, bitmap);
+}
+
 // Adjustment workspace: the exact scene and finishing operators, without a
 // stock, auto metering, spectral conversion, film grain, paper, or rebate.
 // The source registry remains immutable, just as it does for full photo proofs.
@@ -1246,6 +1475,61 @@ bool read_photo_model(JNIEnv* env, jfloatArray model, spk::RenderParams& p) {
     return i == count;
 }
 
+// Drafts are borrowed by an isolated engine and never enter the stock registry.
+NATIVE(jfloatArray, labPoints)(JNIEnv* env, jobject, jstring stock, jstring paper, jboolean scan,
+                              jfloatArray jmodel, jfloatArray jrgb, jfloatArray draft) {
+    try {
+        auto& ctx = spk::EngineContext::instance();
+        spk::RenderParams p;
+        if (!ctx.ready || !read_photo_model(env, jmodel, p) || !jrgb) throw std::string("lab unavailable");
+        p.film_stock = str(env, stock); p.print_stock = str(env, paper); p.scan_film = scan == JNI_TRUE;
+        const auto n = env->GetArrayLength(jrgb);
+        if (n < 3 || n % 3 || n > 3*65*65*65) throw std::string("invalid sample count");
+        std::vector<float> rgb(n);
+        env->GetFloatArrayRegion(jrgb, 0, n, rgb.data());
+        std::string error;
+        std::shared_ptr<const spk::lut::Cube> table;
+        if (spk::lut::is_lut_stock(p.film_stock)) {
+            table = lut_cube(env, p.film_stock, error);
+            if (!table || draft) throw std::string("invalid lab LUT: ") + error;
+        }
+        std::unique_ptr<spk::FilmProfile> profile;
+        if (draft) {
+            spk::reference::Spectra bands;
+            float settings[4];
+            if (env->GetArrayLength(draft) != (jsize)bands.size()+4) throw std::string("invalid lab draft");
+            env->GetFloatArrayRegion(draft, 0, (jsize)bands.size(), bands.data());
+            env->GetFloatArrayRegion(draft, (jsize)bands.size(), 4, settings);
+            profile = std::make_unique<spk::FilmProfile>(spk::reference::derive(ctx.data, p.film_stock,
+                bands, settings[0], settings[1], settings[2], settings[3]));
+        }
+        spk::lab::evaluate(ctx, p, rgb, profile.get(), table.get());
+        auto result = env->NewFloatArray(n);
+        if (result) env->SetFloatArrayRegion(result, 0, n, rgb.data());
+        return result;
+    } catch (const std::string& e) { throw_io(env, e); }
+      catch (const std::exception& e) { throw_io(env, e.what()); }
+    return nullptr;
+}
+
+NATIVE(jfloatArray, verifyLabCube)(JNIEnv* env, jobject, jstring path, jfloatArray samples) {
+    try {
+        std::string error;
+        const auto table = read_import(str(env, path), error);
+        if (!table || !samples) throw std::string("invalid exported LUT: ") + error;
+        const auto n = env->GetArrayLength(samples);
+        if (n < 3 || n % 3 || n > 3*4096) throw std::string("invalid validation sample count");
+        std::vector<float> rgb(n);
+        env->GetFloatArrayRegion(samples, 0, n, rgb.data());
+        spk::lab::evaluate(spk::EngineContext::instance(), {}, rgb, nullptr, table.get());
+        auto result = env->NewFloatArray(n);
+        if (result) env->SetFloatArrayRegion(result, 0, n, rgb.data());
+        return result;
+    } catch (const std::string& e) { throw_io(env, e); }
+      catch (const std::exception& e) { throw_io(env, e.what()); }
+    return nullptr;
+}
+
 NATIVE(jlong, newVideoLut)(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> lock(g_registry);
     const int64_t id = g_next_id++;
@@ -1588,8 +1872,9 @@ NATIVE(jstring, develop)(JNIEnv* env, jobject, jlong imageId, jfloatArray jgrade
         return jstr(env, "invalid photo render route");
     auto img = image(imageId);
     float grade[lt::kGradeFloats], look[kLookFloats], finish[lt::kFinishFloats];
+    spk::LutTextureParams lut_texture;
     std::vector<float> finish_table(lt::kFinishTableFloats);
-    if (!img || !read_floats(env, jgrade, grade, lt::kGradeFloats) || !read_look(env, jlook, look) ||
+    if (!img || !read_floats(env, jgrade, grade, lt::kGradeFloats) || !read_look(env, jlook, look, &lut_texture) ||
         !read_floats(env, jfinish, finish, lt::kFinishFloats) ||
         !read_floats(env, jfinishTable, finish_table.data(), lt::kFinishTableFloats))
         return jstr(env, "bad arguments");
@@ -1601,6 +1886,7 @@ NATIVE(jstring, develop)(JNIEnv* env, jobject, jlong imageId, jfloatArray jgrade
     p.use_spectral_lut = false;
     p.film_stock = str(env, film);
     const bool lut_stock = spk::lut::is_lut_stock(p.film_stock);
+    if (lut_stock) p.lut_texture = lut_texture;
     LOGI("%s lane=%d source=%dx%d exact_spectral=1", photoMode == 0 ? "PHOTO_FULL" : "PHOTO_PREVIEW_FULL",
          (int)lane, img->width, img->height);
     int out_w = img->width, out_h = img->height;
@@ -1695,9 +1981,12 @@ NATIVE(jstring, develop)(JNIEnv* env, jobject, jlong imageId, jfloatArray jgrade
                     fingerprint *= 1099511628211ULL;
                 }
             };
-            hash_bytes(img->rgb.data(), img->rgb.size() * sizeof(float));
-            hash_bytes(grade, sizeof grade);
-            const int64_t source_key = lane == 1 ? (int64_t)(fingerprint & INT64_MAX) : -1;
+            int64_t source_key = -1;
+            if (lane == 1) {
+                hash_bytes(img->rgb.data(), img->rgb.size() * sizeof(float));
+                hash_bytes(grade, sizeof grade);
+                source_key = (int64_t)(fingerprint & INT64_MAX);
+            }
             std::vector<float> graded(img->rgb.size());
             lt::grade_image(grade, img->rgb.data(), graded.data(), img->width, img->height);
             const spk::CancelFn cancel = [&cancel_flag] { return cancel_flag.load(); };

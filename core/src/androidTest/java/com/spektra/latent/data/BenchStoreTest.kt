@@ -15,6 +15,31 @@ import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class BenchStoreTest {
+    @Test fun projectsAndAllPhotosRememberIndependentCursorsAcrossRestarts() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "bench-test-${UUID.randomUUID()}"
+        val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+        try {
+            prefs.edit().putLong("frame", 20L).commit()
+            val store = BenchStore(prefs)
+            assertEquals(BenchPosition(null, 20L), store.resume())
+            store.activate(BenchPosition(1L, 11L))
+            store.activate(BenchPosition(2L, 22L))
+            assertEquals(BenchPosition(2L, 22L), BenchStore(prefs).resume())
+            store.activate(BenchPosition(3L, null))
+            val reopened = BenchStore(prefs)
+            assertEquals(BenchPosition(3L, null), reopened.resume())
+            assertEquals(BenchPosition(1L, 11L), reopened.resume(1L))
+            assertEquals(BenchPosition(2L, 22L), reopened.resume(2L))
+            assertEquals(BenchPosition(null, 20L), reopened.resume(null))
+            reopened.activate(BenchPosition(null, 31L))
+            assertEquals(BenchPosition(null, 31L), BenchStore(prefs).resume())
+            assertEquals(BenchPosition(1L, 11L), BenchStore(prefs).resume(1L))
+        } finally {
+            context.deleteSharedPreferences(name)
+        }
+    }
+
     @Test fun removingAndReopeningPreserveOriginalFilesAndPersistMembership() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "bench-test-${UUID.randomUUID()}"

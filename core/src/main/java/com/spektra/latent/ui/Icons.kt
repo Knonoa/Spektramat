@@ -42,7 +42,15 @@ class GlyphPart(data: String, val fill: Boolean = false) {
 
 private fun line(vararg data: String) = data.map { GlyphPart(it) }
 
+private const val STAR = "M12 2.5l3 6.1 6.7 1-4.85 4.73 1.15 6.67-6-3.15L6 21l1.15-6.67L2.3 9.6l6.7-1z"
+
 enum class Glyph(val parts: List<GlyphPart>) {
+    Versions(line(rect(7f, 3f, 14f, 14f, 2f), "M3 7v12a2 2 0 0 0 2 2h12M10 13l3-4 2.5 2.5 2-2 1 1")),
+    Spectrum(line("M2 17c6 0 5-12 9-12s3 14 11 14M2 13c6 0 7 4 10 4s3-11 10-11")),
+    Flag(line("M5 21V4c5-5 9 5 15 0v10c-6 5-10-5-15 0")),
+    Sync(line("M4 10a8 8 0 0 1 13-4l3 3m0-6v6h-6M20 14a8 8 0 0 1-13 4l-3-3m0 6v-6h6")),
+    Star(line(STAR)),
+    Starred(listOf(GlyphPart(STAR, true))),
     Menu(line("M4 6h16M4 12h16M4 18h16")),
     NewChat(line("M19 13v6H5V5h8", "m12 11 7-7 2 2-7 7-3 1z")),
     Send(line("M12 20V4M5 11l7-7 7 7")),

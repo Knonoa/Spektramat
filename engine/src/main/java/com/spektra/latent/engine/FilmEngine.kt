@@ -3,9 +3,13 @@ package com.spektra.latent.engine
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ColorSpace
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
@@ -20,20 +24,32 @@ data class FilmStock(
     val cine: Boolean,
     /** The paper (or print film) this stock is normally printed on; empty for slides. */
     val paper: String,
-    /** A .cube under assets/luts in place of a material: no material halation or paper; borders and dates are composed after color. */
+    /** A bundled or imported colour table, with optional [LutTexture] independent of material film and paper. */
     val lut: Boolean = false,
     /** A LUT look's own grain, as its sidecar sets it; 0 when the look has none. */
     val lutGrain: Float = 0f,
-)
+    val cubeSize: Int = 0,
+    val reference: ReferenceModel? = null,
+    val base: String? = null,
+    val strength: Float = 1f,
+    val favorite: Boolean = false,
+    val archived: Boolean = false,
+    val parentId: String? = null,
+    val lutInfo: LutInfo? = null,
+    val lutProfile: LutProfile = LutProfile.Default,
+) {
+    val custom: Boolean get() = cubeSize > 0 || lutInfo != null || reference != null
+}
 
 data class PaperStock(val id: String, val name: String, val blackAndWhite: Boolean, val cine: Boolean)
 
 class Catalog(val films: List<FilmStock>, val papers: List<PaperStock>, val luts: List<FilmStock> = emptyList()) {
     /** The film, or the LUT look, called [id]. */
-    fun film(id: String): FilmStock? = films.firstOrNull { it.id == id } ?: luts.firstOrNull { it.id == id }
+    fun film(id: String): FilmStock? = byId[id]
     fun paper(id: String): PaperStock? = papers.firstOrNull { it.id == id }
     /** The films, then the LUT looks: every stock a photograph can wear. */
-    val stocks: List<FilmStock> get() = films + luts
+    val stocks: List<FilmStock> = films + luts
+    private val byId = stocks.associateBy { it.id }
 }
 
 /**
@@ -66,6 +82,19 @@ class LinearImage internal constructor(internal val id: Long) : AutoCloseable {
 
     /** The rectangle [x], [y], [w], [h] of this picture, as a new one. */
     fun cropped(x: Int, y: Int, w: Int, h: Int): LinearImage = LinearImage(Native.cropped(id, x, y, w, h))
+
+    /** Display a window of the ungraded, scene-linear original. No resizing. */
+    fun displayRegion(x: Int, y: Int, w: Int, h: Int): Bitmap = displayRegion(x, y, w, h, "sRGB", false)
+
+    internal fun displayRegion(x: Int, y: Int, w: Int, h: Int, space: String, encoded: Boolean): Bitmap {
+        require(w > 0 && h > 0 && x >= 0 && y >= 0 && x <= width - w && y <= height - h)
+        val matrix = PhotoPreviewLut.displayMatrix(space)
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        try {
+            Native.displayRegion(id, x, y, space, encoded, matrix, bitmap)?.let { throw IOException(it) }
+            return bitmap
+        } catch (failure: Throwable) { bitmap.recycle(); throw failure }
+    }
 
     /** spektrafilm's centre-weighted metering: the EV that brings this picture to mid grey. */
     fun meterEv(): Float = Native.meter(id)
@@ -138,25 +167,13 @@ class PhotoPixels internal constructor(private val image: LinearImage, val model
     /** A colour-managed display/share copy, never a source for float export. */
     fun display(maxEdge: Int = 1600): Bitmap {
         if (maxEdge > 0 && maxOf(width, height) > maxEdge) return scaled(maxEdge).use { it.display(0) }
-        val encodedSpace = ColorSpace.get(when (model.outputColorSpace) {
-            "Display P3" -> ColorSpace.Named.DISPLAY_P3
-            "Adobe RGB (1998)" -> ColorSpace.Named.ADOBE_RGB
-            "ProPhoto RGB" -> ColorSpace.Named.PRO_PHOTO_RGB
-            else -> ColorSpace.Named.SRGB
-        }) as ColorSpace.Rgb
-        val sourceSpace = if (model.outputCctfEncoding) encodedSpace else
-            ColorSpace.Rgb("Linear ${model.outputColorSpace}", encodedSpace.primaries, encodedSpace.whitePoint,
-                ColorSpace.Rgb.TransferParameters(1.0, 0.0, 1.0, 0.0, 1.0))
-        val connector = ColorSpace.connect(sourceSpace, ColorSpace.get(ColorSpace.Named.SRGB))
-        val source = pixels().asFloatBuffer()
-        val argb = IntArray(width * height)
-        for (i in argb.indices) {
-            val rgb = connector.transform(source[i * 3], source[i * 3 + 1], source[i * 3 + 2])
-            fun code(v: Float) = (v.coerceIn(0f, 1f) * 255f + .5f).toInt()
-            argb[i] = (255 shl 24) or (code(rgb[0]) shl 16) or (code(rgb[1]) shl 8) or code(rgb[2])
-        }
-        return Bitmap.createBitmap(argb, width, height, Bitmap.Config.ARGB_8888)
+        return displayRegion(0, 0, width, height)
     }
+
+    /** Same final sRGB transfer as display(0), without a second full-size float or Java buffer. */
+    fun displayRegion(x: Int, y: Int, w: Int, h: Int): Bitmap =
+        image.displayRegion(x, y, w, h, model.outputColorSpace, model.outputCctfEncoding)
+
     override fun close() = image.close()
 }
 
@@ -260,9 +277,11 @@ class Rebate(
     val dataInFrame: Boolean = true,
     val dateLeaks: Float = 0f,
     val dateGlow: Float = 0f,
+    /** 0 hides both imprint lines without affecting stock markings. */
+    val dateOpacity: Float = 1f,
 ) {
     /** Nothing of this reaches the negative. */
-    val idle: Boolean get() = !edge && !(date && (dateText.isNotEmpty() || dataText.isNotEmpty()))
+    val idle: Boolean get() = !edge && !(date && dateOpacity > 0f && (dateText.isNotEmpty() || dataText.isNotEmpty()))
 
     fun dateBounds(width:Int,height:Int,longMm:Float):FloatArray =
         Native.proofDateBounds(width,height,longMm,strings(),numbers()) ?: floatArrayOf()
@@ -281,7 +300,7 @@ class Rebate(
     internal fun numbers() = floatArrayOf(
         if (edge) 1f else 0f, cameraSeed.toFloat(), frameSeed.toFloat(), frameNumber.toFloat(), fog, leaks, fNumber,
         if (date) 1f else 0f, dateSize, dateEv, if (dataInFrame) 1f else 0f,
-        dateLeaks, dateGlow,
+        dateLeaks, dateGlow, dateOpacity,
     )
 }
 
@@ -311,6 +330,9 @@ data class PrintOrder(
     val model: PhotoModel = PhotoModel(),
     /** How much of a LUT stock's look is taken: 0 the bare scene, 1 the whole look, up to 2 beyond it. */
     val lutIntensity: Float = 1f,
+    /** On LUTs, enabled texture replaces the stock's built-in grain rather than stacking with it.
+     * Disabling it restores the stock's own grain. Material films ignore this setting. */
+    val lutTexture: LutTexture = LutTexture.Default,
 ) {
     init {
         require(interLayerAmount.isFinite() && interLayerAmount in 0f..1.5f) {
@@ -319,13 +341,25 @@ data class PrintOrder(
         require(lutIntensity.isFinite() && lutIntensity in 0f..2f) { "LUT intensity must be between 0 and 2" }
     }
 
-    /** The `Look` block the engine reads, in its order; the last float is a LUT stock's intensity. */
-    internal fun floats() = floatArrayOf(
+    /** Legacy 16-float block for colour cubes and video metadata. Intensity stays at index 15. */
+    internal fun pointwiseFloats(): FloatArray = floatArrayOf(
         printExposure, yShift, mShift, if (interLayer) 1f else 0f, interLayerAmount,
         if (halation) 1f else 0f, halationAmount, scatter, if (grain) 1f else 0f, grainAmount,
         if (glare) 1f else 0f, glareAmount, if (sharpen) 1f else 0f, filmFormatMm, exposureEv,
         lutIntensity,
     )
+
+    /** Full JNI `look`: copyOf leaves slots 16..19 zero for material films and disabled texture. */
+    internal fun floats(): FloatArray = pointwiseFloats().copyOf(20).also { block ->
+        // Mirror spk::lut::is_lut_stock without depending on a loaded catalogue.
+        if (lutTexture.enabled && film.startsWith("lut:")) {
+            val texture = lutTexture.clamped()
+            block[16] = 1f
+            block[17] = texture.grain / 100f
+            block[18] = texture.halation / 100f
+            block[19] = texture.paper / 100f
+        }
+    }
 }
 
 class DevelopCancelled : IOException("cancelled")
@@ -357,6 +391,72 @@ object FilmEngine {
     var renderCacheKey: String = "exact-v6-lut-border-float-white-point"
         private set
 
+    private val catalogs = MutableStateFlow(catalog)
+    val catalogFlow = catalogs.asStateFlow()
+    private lateinit var custom: CustomStocks
+
+    private fun publish() {
+        catalog = custom.catalog()
+        catalogs.value = catalog
+    }
+
+    /** Caller owns the stream and performs IO on a worker thread. */
+    @Synchronized
+    fun importCube(input: InputStream, name: String): FilmStock = custom.importCube(input, name).also { publish() }
+
+    data class LutRequest(val draft: CubeDraft, val name: String, val profile: LutProfile = LutProfile.Default)
+
+    /** Publish once even on cancellation. Unlike batch matching, these are visible stocks. */
+    @Synchronized
+    fun saveLuts(requests: List<LutRequest>, onItem: (Int) -> Unit = {}): List<FilmStock?> {
+        val names = catalog.stocks.mapTo(hashSetOf()) { it.name.lowercase() }
+        var changed = false
+        try {
+            return requests.mapIndexed { index, request ->
+                onItem(index)
+                val id = request.draft.id(request.profile)
+                catalog.film(id)?.takeUnless { it.archived }?.let { return@mapIndexed it }
+                try {
+                    val base = request.name.filterNot { it.isISOControl() }.trim().take(40)
+                    require(base.isNotBlank())
+                    var name = base
+                    var suffix = 2
+                    while (name.lowercase() in names) {
+                        val number = " ($suffix)"
+                        name = base.take(40 - number.length) + number
+                        suffix++
+                    }
+                    request.draft.open().use { custom.importCube(it, name, profile = request.profile, expectedId = id) }
+                        .also { changed = true; names.add(it.name.lowercase()) }
+                } catch (_: IOException) { null }
+                catch (_: IllegalArgumentException) { null }
+                catch (_: SecurityException) { null }
+            }
+        } finally { if (changed) publish() }
+    }
+
+    @Synchronized
+    internal fun importBatchCube(input: InputStream, name: String): FilmStock =
+        custom.importCube(input, name, batch = true).also { if (catalog.film(it.id) == null) publish() }
+
+    /** Expand the three representative colours into relative spectral curves. */
+    fun estimateReference(analysis: ReferenceAnalysis) = ReferenceModel(
+        Native.estimateSpectra(analysis.colors.toFloatArray()).toList(), analysis.contrast, analysis.chroma, analysis.count)
+
+    @Synchronized
+    fun createReference(name: String, base: String, model: ReferenceModel, strength: Float, parentId: String? = null): FilmStock =
+        custom.createReference(name, base, model, strength, parentId).also { publish() }
+
+    @Synchronized
+    fun editStock(id: String, name: String? = null, favorite: Boolean? = null, archived: Boolean? = null): FilmStock =
+        custom.edit(id, name, favorite, archived).also { publish() }
+
+    @Synchronized
+    fun importStock(input: InputStream): FilmStock = custom.restore(input).also { publish() }
+
+    // Capture an immutable stock descriptor before doing potentially slow provider IO.
+    fun exportStock(id: String, output: java.io.OutputStream) = custom.backup(requireNotNull(catalog.film(id)), output)
+
     private var assetsChecked = false
 
     /** Loads the film data. Returns null when ready, else what went wrong. Safe to call again. */
@@ -387,12 +487,13 @@ object FilmEngine {
                 return "Cannot validate spectral assets: ${e.message}"
             }
         }
-        Native.init(context.applicationContext.assets)?.let { return it }
+        val directory = File(context.applicationContext.filesDir, "custom-stocks")
+        Native.init(context.applicationContext.assets, directory.path)?.let { return it }
         if (catalog.films.isEmpty()) {
             val o = JSONObject(Native.catalog())
             val films = o.getJSONArray("films")
             val papers = o.getJSONArray("papers")
-            catalog = Catalog(
+            val bundled = Catalog(
                 List(films.length()) {
                     val f = films.getJSONObject(it)
                     FilmStock(
@@ -406,6 +507,10 @@ object FilmEngine {
                 },
                 luts = luts(o.optJSONArray("luts")),
             )
+            custom = CustomStocks(directory, bundled,
+                context.applicationContext.getSharedPreferences("stock-favorites", Context.MODE_PRIVATE))
+            custom.load()
+            publish()
         }
         return null
     }

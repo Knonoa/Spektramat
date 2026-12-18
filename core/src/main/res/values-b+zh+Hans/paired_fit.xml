@@ -1,0 +1,36 @@
+<resources>
+    <string name="fit_small">第 %1$d 组图片太小。请选构图一致、分辨率更高的图片。</string>
+    <string name="fit_aspect">第 %1$d 组宽高比不同。请检查方向，按相同裁切重新导出。</string>
+    <string name="fit_duplicate">第 %1$d 组有重复文件。原图和目标成片请分别选择，每个文件只用一次。</string>
+    <string name="fit_coverage">第 %1$d 组可比较区域太少。请避开透明、死黑或颜色溢出的画面。</string>
+    <string name="fit_flat">第 %1$d 组明暗层次太少。请选包含多种亮度的场景，不要只用少数色块。</string>
+    <string name="fit_texture">第 %1$d 组无法确认对齐。请选细节清晰的场景，避免纯渐变或重复纹理。</string>
+    <string name="fit_alignment">第 %1$d 组细节不一致。请核对文件、裁切、旋转和主体移动。未自动校正。</string>
+    <string name="fit_read">第 %1$d 组有图片无法读取。请重新选择可访问的 sRGB 图片。</string>
+    <string name="fit_no_support">有效色彩或明暗变化不足。请换用层次更丰富的场景。</string>
+    <string name="fit_failed">物理拟合未完成。请检查基础负片后重试。</string>
+    <string name="fit_targets_only">仅用目标成片估计，不做配对检查</string>
+    <string name="fit_check">检查对齐与明暗层次 · 第 %1$d / %2$d 组</string>
+    <string name="fit_standard">传统初值 · 精修进度 %1$d / 30</string>
+    <string name="fit_neural">神经初值 · 精修进度 %1$d / 30</string>
+    <string name="fit_unchecked">无法验证 · 有配对不足 8 个有效留出色块。建议换用截色更少的画面。</string>
+    <string name="fit_score_failed">无法验证 · 留出色块计算失败。已保留拟合结果。</string>
+    <string name="fit_error">可信度低 · 有配对误差仍较大。请核对对齐和各组成片的风格是否一致。</string>
+    <string name="fit_tones">可信度有限 · 明暗覆盖不全。建议补充暗部和高光都清楚的场景。</string>
+    <string name="fit_colour">可信度有限 · 色相单一。保存前请用色彩更丰富的场景复核。</string>
+    <string name="fit_sparse">可信度有限 · 有效区域少或边缘吻合度偏低。请复核裁切与细节。</string>
+    <string name="fit_rank">可信度有限 · 部分参数效果难以区分，自动拟合时已保持中性。</string>
+    <string name="fit_limit">可信度有限 · 自动拟合有参数接近边界。建议换一种底片对比。</string>
+    <string name="fit_marginal">可信度有限 · 改善较小或仍有色差。建议换场景对比。</string>
+    <string name="fit_supported">本组吻合度较好。保存前请换一个场景复核。</string>
+    <string name="fit_guarded">信息有限，已加强约束，仅用传统初值。</string>
+    <string name="fit_used_cold">按拟合区误差保留传统初值。</string>
+    <string name="fit_used_warm">按拟合区误差采用神经初值。</string>
+    <string name="fit_details">查看可信度依据</string>
+    <string name="fit_hide">收起依据</string>
+    <string name="fit_cells">拟合色块 %1$d / %2$d · 有效留出 %3$d\n最低边缘相关系数 %4$.2f</string>
+    <string name="fit_zones">原图 · 暗部 %1$d%%，中间调 %2$d%%，高光 %3$d%%\n有效亮度档 %4$d / 16 · 色相档 %5$d / 8</string>
+    <string name="fit_params">彩色样本 %2$d%% · 自动拟合启用 %1$d / 9 个参数</string>
+    <string name="fit_worst">当前单组最大平均误差：%1$.2f</string>
+    <string name="fit_scope">留出色块来自同一批照片，只用于检查，不参与自动拟合或选路。可信度不是概率，也不代表实测光谱。</string>
+</resources>

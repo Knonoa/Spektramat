@@ -362,8 +362,8 @@ uniform vec3 u_photo_to_display_g;
 uniform vec3 u_photo_to_display_b;
 uniform Grade u_grade;
 uniform Finish u_finish;
-in vec2 v_uv;
 out vec4 o_color;
+PHOTO_SHAPER
 vec3 photo_lut(vec3 c) {
     float n = u_preview_lut_n - 1.0;
     vec3 x = c * n;
@@ -377,21 +377,15 @@ vec3 photo_lut(vec3 c) {
     return mix(mix(c00, c01, f.y), mix(c10, c11, f.y), f.x);
 }
 void main() {
-    // RGB32F textures are fetched explicitly: float filtering is optional on GLES.
-    vec2 at = v_uv * vec2(textureSize(u_src, 0)) - 0.5;
-    ivec2 lo = ivec2(floor(at));
-    ivec2 limit = textureSize(u_src, 0) - ivec2(1);
-    vec2 f = fract(at);
-    vec3 a = mix(texelFetch(u_src, clamp(lo, ivec2(0), limit), 0).rgb,
-                 texelFetch(u_src, clamp(lo + ivec2(1,0), ivec2(0), limit), 0).rgb, f.x);
-    vec3 b = mix(texelFetch(u_src, clamp(lo + ivec2(0,1), ivec2(0), limit), 0).rgb,
-                 texelFetch(u_src, clamp(lo + ivec2(1,1), ivec2(0), limit), 0).rgb, f.x);
-    vec3 linear = grade_scene(mix(a,b,f.y), u_grade) * u_photo_ev;
+    // The proxy already matches the viewport. Even a tiny UV interpolation error
+    // can leak an adjacent HDR highlight into a dark pixel before the film curve.
+    vec3 rgb = texelFetch(u_src, ivec2(gl_FragCoord.xy), 0).rgb;
+    vec3 linear = grade_scene(rgb, u_grade) * u_photo_ev;
     if (u_photo_film == 1) {
-        vec3 shaped = PHOTO_SHAPER;
-        linear = photo_lut(shaped);
+        linear = photo_lut(photo_shape(linear));
     }
-    linear = finish_all(linear, v_uv * 2.0 - 1.0, u_finish);
+    vec2 uv = gl_FragCoord.xy / vec2(textureSize(u_src, 0));
+    linear = finish_all(linear, uv * 2.0 - 1.0, u_finish);
     linear = vec3(dot(u_photo_to_display_r, linear), dot(u_photo_to_display_g, linear), dot(u_photo_to_display_b, linear));
     o_color = vec4(lt_srgb3(linear), 1.0);
 }

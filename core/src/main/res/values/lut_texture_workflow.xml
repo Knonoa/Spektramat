@@ -1,0 +1,8 @@
+<resources>
+    <string name="lut_compare_hold">Hold for LUT only</string>
+    <string name="lut_compare_pure">LUT only</string>
+    <string name="lut_compare_failed">Try again</string>
+    <string name="lut_sync_only">Sync LUT texture only</string>
+    <string name="lut_sync_note">Copies the texture switch and its three controls to LUT photos only. Each photo keeps its own LUT, strength and format.</string>
+    <string name="lut_sync_choose">Choose a reference photo with a LUT, or turn off texture-only mode.</string>
+</resources>

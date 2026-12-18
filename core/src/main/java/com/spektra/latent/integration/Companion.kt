@@ -63,39 +63,42 @@ internal suspend fun Integrations.installCompanion() {
             CompanionBubble(host, store, configured, panel, petPlace, places)
         })
         addSettingsSection(SettingsSection("companion", 70) {
-            val state by host.filin.view.collectAsStateWithLifecycle()
-            val enabled by host.app.dsh.enabled.collectAsStateWithLifecycle()
-            val mcpEnabled by host.mcpEnabled.collectAsStateWithLifecycle()
-            val mcpPort by host.port.collectAsStateWithLifecycle()
-            val mcpError by host.networkError.collectAsStateWithLifecycle()
-            val canConfigure = !state.running && state.phase != FilinPhase.ResumeAvailable
-            Txt(tr(R.string.ui_0015), Type.title, Modifier.padding(top = 20.dp))
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Txt(tr(R.string.ui_0016), Type.body, Modifier.weight(1f))
-                Toggle(enabled, host::setAgentEnabled, tr(R.string.ui_0017), enabled = host.app.dsh.bundled)
+            // Assistant keys, network access and private storage are phone-only settings.
+            CompositionLocalProvider(LocalFilinActions provides null) {
+                val state by host.filin.view.collectAsStateWithLifecycle()
+                val enabled by host.app.dsh.enabled.collectAsStateWithLifecycle()
+                val mcpEnabled by host.mcpEnabled.collectAsStateWithLifecycle()
+                val mcpPort by host.port.collectAsStateWithLifecycle()
+                val mcpError by host.networkError.collectAsStateWithLifecycle()
+                val canConfigure = !state.running && state.phase != FilinPhase.ResumeAvailable
+                Txt(tr(R.string.ui_0015), Type.title, Modifier.padding(top = 20.dp))
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Txt(tr(R.string.ui_0016), Type.body, Modifier.weight(1f))
+                    Toggle(enabled, host::setAgentEnabled, tr(R.string.ui_0017), enabled = host.app.dsh.bundled)
+                }
+                Txt(if (host.app.dsh.bundled) tr(R.string.ui_0018)
+                    else tr(R.string.ui_0019), Type.label, color = Ink.Dim, maxLines = 3)
+                if (enabled) {
+                    FilinEngineStatus(host)
+                    FilinNotificationSetting()
+                    // the ball can be put anywhere by holding it; this is the way back to where she started
+                    if (petPlace.value != PET_HOME) Btn(tr(R.string.ui_0020), { petPlace.value = PET_HOME; places.save(PET_HOME) }, size = BtnSize.Small)
+                }
+                Btn(tr(R.string.ui_0021), { panel.value = Panel.Provider }, Modifier.padding(top = 8.dp), size = BtnSize.Small, enabled = canConfigure)
+                Txt(tr(R.string.ui_0022), Type.label, color = Ink.Dim, maxLines = 4)
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Txt(tr(R.string.ui_0023), Type.body, Modifier.weight(1f))
+                    Toggle(mcpEnabled, host::setMcpEnabled, tr(R.string.ui_0024))
+                }
+                Txt(tr(R.string.ui_0025), Type.label, color = Ink.Dim, maxLines = 3)
+                if (mcpEnabled) Txt(mcpError ?: if (mcpPort == null) tr(R.string.ui_0026) else tr(R.string.ui_0027), Type.label,
+                    color = if (mcpError == null) Ink.Dim else Ink.Rec)
+                Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Btn(tr(R.string.ui_0028), { panel.value = Panel.Mcp }, size = BtnSize.Small)
+                    Btn(tr(R.string.ui_0029), { panel.value = Panel.Extensions }, size = BtnSize.Small)
+                }
+                LocalDataControls(host, cache = true)
             }
-            Txt(if (host.app.dsh.bundled) tr(R.string.ui_0018)
-                else tr(R.string.ui_0019), Type.label, color = Ink.Dim, maxLines = 3)
-            if (enabled) {
-                FilinEngineStatus(host)
-                FilinNotificationSetting()
-                // the ball can be put anywhere by holding it; this is the way back to where she started
-                if (petPlace.value != PET_HOME) Btn(tr(R.string.ui_0020), { petPlace.value = PET_HOME; places.save(PET_HOME) }, size = BtnSize.Small)
-            }
-            Btn(tr(R.string.ui_0021), { panel.value = Panel.Provider }, Modifier.padding(top = 8.dp), size = BtnSize.Small, enabled = canConfigure)
-            Txt(tr(R.string.ui_0022), Type.label, color = Ink.Dim, maxLines = 4)
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Txt(tr(R.string.ui_0023), Type.body, Modifier.weight(1f))
-                Toggle(mcpEnabled, host::setMcpEnabled, tr(R.string.ui_0024))
-            }
-            Txt(tr(R.string.ui_0025), Type.label, color = Ink.Dim, maxLines = 3)
-            if (mcpEnabled) Txt(mcpError ?: if (mcpPort == null) tr(R.string.ui_0026) else tr(R.string.ui_0027), Type.label,
-                color = if (mcpError == null) Ink.Dim else Ink.Rec)
-            Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Btn(tr(R.string.ui_0028), { panel.value = Panel.Mcp }, size = BtnSize.Small)
-                Btn(tr(R.string.ui_0029), { panel.value = Panel.Extensions }, size = BtnSize.Small)
-            }
-            LocalDataControls(host, cache = true)
         })
         tool("status", tr(R.string.ui_0030), read = true) {
             ToolResult.json(obj("enabled" to app.dsh.enabled.value, "configured" to configured.value.key.isNotBlank(),
@@ -111,6 +114,14 @@ private fun CompanionBubble(host: Integrations, store: ProviderStore, configured
     petPlace: MutableState<PetPlace>, places: PetPlaceStore) {
     val scope = rememberCoroutineScope()
     val shell = LocalShell.current
+    val windows = LocalFilinWindows.current
+    DisposableEffect(windows, panel) {
+        val dismiss: () -> Boolean = {
+            if (panel.value != Panel.Chat) false else { panel.value = Panel.Closed; true }
+        }
+        windows?.closeChat = dismiss
+        onDispose { if (windows?.closeChat === dismiss) windows?.closeChat = null }
+    }
     val progress by host.filin.view.collectAsStateWithLifecycle()
     val messages = progress.lines
     val page by host.place.collectAsStateWithLifecycle()
@@ -120,14 +131,16 @@ private fun CompanionBubble(host: Integrations, store: ProviderStore, configured
     LaunchedEffect(enabled) {
         if (!enabled && panel.value == Panel.Chat) panel.value = Panel.Closed
     }
-    LaunchedEffect(page) {
-        if (page == "xiaofei" && panel.value == Panel.Chat) panel.value = Panel.Closed
+    SideEffect { windows?.autoDock = enabled && petPlace.value == PET_HOME }
+    val inChat = page == "xiaofei" && windows?.top?.name == "activity"
+    LaunchedEffect(inChat) {
+        if (inChat && panel.value == Panel.Chat) panel.value = Panel.Closed
     }
     val engine by host.app.dsh.status.collectAsStateWithLifecycle()
     val openRequested by host.openFilin.collectAsStateWithLifecycle()
     LaunchedEffect(openRequested) {
         if (openRequested) {
-            if (enabled && page != "xiaofei") panel.value = Panel.Chat
+            if (enabled && !inChat) panel.value = Panel.Chat
             host.openFilin.value = false
         }
     }
@@ -135,40 +148,40 @@ private fun CompanionBubble(host: Integrations, store: ProviderStore, configured
     val mood = rememberPetMood(booting = engine.booting, phase = progress.phase, replies = messages.count { !it.mine })
     val signal = rememberPetSignal(progress.phase, messages.size, pending != null,
         conversations.firstOrNull { it.id == session }?.unread == true)
-    if (enabled && !shell.navOpen) {
-        // the ball lives in the room the system bars leave, and below the bar of the app itself
-        Box(Modifier.fillMaxSize().safeDrawingPadding().padding(top = GAP + 54.dp + 10.dp)) {
-            FilinBall(Modifier.fillMaxSize(), mood, visible = panel.value == Panel.Closed || pending != null, place = petPlace.value,
+    if (enabled && !shell.navOpen && !inChat) {
+        val dock = windows?.top?.activeControls?.dock?.takeIf { petPlace.value == PET_HOME }
+        Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+            FilinBall(Modifier.fillMaxSize(), mood, visible = panel.value == Panel.Closed || pending != null,
+                place = petPlace.value, dock = dock, header = (GAP + 54.dp + 10.dp).value,
                 onPlace = { petPlace.value = it; places.save(it) },
-                onTap = { if (page != "xiaofei") panel.value = Panel.Chat }, signal = signal)
+                onTap = { panel.value = Panel.Chat }, signal = signal)
         }
     }
     val open = panel.value.takeUnless { !enabled && it == Panel.Chat } ?: Panel.Closed
+    SideEffect { windows?.configuring = open != Panel.Chat && open != Panel.Closed }
     if (open == Panel.Chat && pending == null) {
-            // Stay in the activity window so its IME insets resize the overlay as
-            // well as the page. A platform Dialog pans on the runtime's target SDK.
-            BackHandler { panel.value = Panel.Closed }
-            val chatOverlays = remember { Overlays() }
-            CompositionLocalProvider(LocalOverlays provides chatOverlays) {
+        // Keep the keyboard in the active window. The header owns the close action,
+        // so the pet can never sit on the send button or intercept the composer.
+        val closeChat = { panel.value = Panel.Closed }
+        BackHandler { closeChat() }
+        val chatOverlays = remember { Overlays() }
+        CompositionLocalProvider(LocalOverlays provides chatOverlays) {
             Box(Modifier.fillMaxSize().background(Ink.Scrim)) {
-            BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()
-                .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { panel.value = Panel.Closed }
-                .padding(16.dp), contentAlignment = Alignment.Center) {
-                XiaofeiChat(host, store, configured, Modifier.widthIn(max = 640.dp).fillMaxWidth().height(maxHeight * .88f)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Ink.Bg, RoundedCornerShape(24.dp)).border(1.dp, Ink.Line2, RoundedCornerShape(24.dp))
-                    .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {},
-                    openProvider = { panel.value = Panel.Provider })
+                BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()
+                    .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null, onClick = closeChat), contentAlignment = Alignment.Center) {
+                    val compact = maxHeight < 320.dp
+                    val shape = RoundedCornerShape(if (compact) 12.dp else 24.dp)
+                    val bounds = Modifier.padding(horizontal = if (compact) 6.dp else 16.dp)
+                        .widthIn(max = 640.dp).fillMaxWidth().height(if (compact) maxHeight else maxHeight * .88f)
+                    XiaofeiChat(host, store, configured, bounds.clip(shape).background(Ink.Bg)
+                        .border(1.dp, Ink.Line2, shape)
+                        .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {},
+                        openProvider = { panel.value = Panel.Provider }, dismiss = closeChat)
+                }
+                OverlayHost(chatOverlays)
             }
-            // Keep the same draggable pet above the chat.
-            Box(Modifier.fillMaxSize().safeDrawingPadding().padding(top = GAP + 54.dp + 10.dp)) {
-                FilinBall(Modifier.fillMaxSize(), mood, visible = enabled, place = petPlace.value,
-                    onPlace = { petPlace.value = it; places.save(it) },
-                    onTap = { panel.value = Panel.Closed }, signal = signal)
-            }
-            OverlayHost(chatOverlays)
-            }
-            }
+        }
     }
     DialogCard(open != Panel.Closed && open != Panel.Chat && pending == null, { panel.value = Panel.Closed }, when (open) {
         Panel.Chat -> tr(R.string.ui_0031); Panel.Provider -> tr(R.string.ui_0021); Panel.Mcp -> tr(R.string.ui_0032); Panel.Extensions -> tr(R.string.ui_0029); else -> ""
@@ -204,7 +217,7 @@ internal fun ApprovalDialog(host: Integrations) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                 FilinPetWithSignal(Modifier.size(width = 70.dp, height = 86.dp), PetMood.Think, true, PetSignal.Question)
             }
-            Txt(request.request.detail, Type.body, maxLines = 12)
+            Txt(request.request.detail, Type.body, maxLines = Int.MAX_VALUE)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Btn(tr(R.string.ui_0034), { close(ConfirmDecision.DENIED) }, size = BtnSize.Small)
                 Btn(request.request.confirmLabel, { close(ConfirmDecision.ONCE) }, kind = BtnKind.Key, size = BtnSize.Small)

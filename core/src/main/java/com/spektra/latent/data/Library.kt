@@ -12,10 +12,12 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import com.spektra.latent.Journal
 import com.spektra.latent.LatentApp
+import androidx.core.database.sqlite.transaction
 import androidx.exifinterface.media.ExifInterface
 import com.spektra.latent.engine.FilmEngine
 import com.spektra.latent.engine.LinearImage
 import com.spektra.latent.engine.Rebate
+import com.spektra.latent.engine.ReferenceModel
 import com.spektra.latent.model.Look
 import com.spektra.latent.model.Shooting
 import kotlinx.coroutines.Dispatchers
@@ -66,8 +68,13 @@ data class Frame(
     val thumb: File,
     val revision: Int,
     val tethered: Boolean = false,
+    val pick: Pick = Pick.None,
+    val rating: Int = 0,
+    val edited: Boolean = revision > INITIAL_REVISION,
 ) {
     val longEdge: Int get() = max(width, height)
+    /** Stable between workbench, contact sheet, project previews and the full print. */
+    internal val printSeed: Long get() = id * 7919L + 1L
 
     companion object {
         /** Imported and captured photos start here, even when captured with a custom look. */
@@ -75,7 +82,27 @@ data class Frame(
     }
 }
 
-data class Roll(val id: Long, val name: String, val created: Long, val frames: List<Frame>)
+data class Roll(
+    val id: Long, val name: String, val created: Long, val frames: List<Frame>,
+    val notes: String = "", val defaultFilm: String? = null,
+)
+
+/** Validate the whole preview against one locked catalogue snapshot. Removing each ID from
+ * the index rejects duplicate targets (even no-ops) and prevents syncing onto the source. */
+internal fun Roll.verifiedSyncChanges(changes: List<Pair<Frame, Look>>, source: Frame? = null): List<Pair<Frame, Look>> {
+    if (changes.isEmpty()) return emptyList()
+    val current = frames.associateByTo(HashMap()) { it.id }
+    if (source != null && (source.rollId != id || current.remove(source.id)?.revision != source.revision)) return emptyList()
+    val verified = ArrayList<Pair<Frame, Look>>()
+    for ((before, look) in changes) {
+        val latest = current.remove(before.id) ?: return emptyList()
+        if (before.rollId != id || latest.rollId != id || latest.revision != before.revision ||
+            before.pick == Pick.Reject || latest.pick == Pick.Reject) return emptyList()
+        // Journal the catalogue values, not caller-supplied copies of the previous look/edited flag.
+        if (latest.look != look) verified += latest to look
+    }
+    return verified
+}
 
 /** A finished print of a frame, saved to the phone's gallery. */
 data class Print(val id: Long, val frameId: Long, val uri: String, val width: Int, val height: Int, val created: Long, val film: String)
@@ -131,6 +158,7 @@ class Library(context: Context) {
         catalogue.withLock {
             migrateLooks()
             publish()
+            _lastSync.value = readSync()
         }
     }
 
@@ -147,7 +175,7 @@ class Library(context: Context) {
         try {
             Decoder.decode(frame.file, THUMB_EDGE, frame.look.lensShading, frame.look.aspect).use {
                 currentCoroutineContext().ensureActive()
-                renderThumb(it, frame.look, pending, rebateOf(frame, frame.look))
+                renderThumb(it, frame.look, pending, frame)
             }
             catalogue.withLock {
                 if (this@Library.frame(frame.id)?.revision == frame.revision && !frame.thumb.exists()) {
@@ -199,7 +227,12 @@ class Library(context: Context) {
                 val failed = ArrayList<String>()
                 val day = dayName()
                 val directory = if (projectId == null) File(originals, day) else originals
-                var rollId = projectId
+                var rollId = projectId ?: automaticId(day)
+                // One material for the whole import. Archived looks continue to render on
+                // existing photos but aren't assigned to new originals.
+                val stock = rolls.value.firstOrNull { it.id == rollId }?.defaultFilm
+                    ?.let { FilmEngine.catalog.film(it) }?.takeUnless { it.archived }
+                val look = if (stock == null) Look() else Look().withFilm(stock.id)
                 try {
                     uris.forEachIndexed { index, uri ->
                         _importing.value = index to uris.size
@@ -216,7 +249,6 @@ class Library(context: Context) {
                                 original.outputStream().use { input.copyTo(it, 1 shl 16) }
                             }
                             val size = Decoder.probe(original) ?: throw IOException(tr(R.string.ui_0911))
-                            val look = Look()
                             val preview = thumbFile(original, 1)
                             thumb = preview
                             Decoder.decode(original, THUMB_EDGE, look.lensShading).use { small ->
@@ -279,7 +311,7 @@ class Library(context: Context) {
                 if (generateThumbnail) {
                     try {
                         Decoder.decode(copy, THUMB_EDGE, look.lensShading, look.aspect).use {
-                            renderThumb(it, look, filed.thumb, rebateOf(filed, look))
+                            renderThumb(it, look, filed.thumb, filed)
                         }
                     } catch (e: Exception) {
                         Journal.w(TAG, "no thumbnail for $name", e)
@@ -318,28 +350,159 @@ class Library(context: Context) {
     }
 
     /** Apply to the latest looks, preserving per-photo corrections, and publish the batch once. */
-    internal suspend fun applyRecipe(rollId: Long, frameIds: Collection<Long>, recipe: Look): Int = withContext(Dispatchers.IO) {
+    internal suspend fun applyRecipe(rollId: Long, frameIds: Collection<Long>, recipe: Look): List<Long> = withContext(Dispatchers.IO) {
         catalogue.withLock {
             val frames = _rolls.value.firstOrNull { it.id == rollId }?.frames.orEmpty().associateBy { it.id }
             val targets = frameIds.distinct().mapNotNull(frames::get)
             val changes = targets.mapNotNull { f -> f.look.withRecipe(recipe).takeIf { it != f.look }?.let { f to it } }
-            if (changes.isNotEmpty()) {
-                db.beginTransaction()
-                try {
-                    for ((f, look) in changes) writeLook(f, look)
-                    db.setTransactionSuccessful()
-                } finally { db.endTransaction() }
-                publish()
-                for ((f, look) in changes) queueThumbnail(f, look, f.revision + 1)
-            }
-            targets.size
+            if (changes.isNotEmpty()) writeBatch(changes)
+            changes.map { it.first.id }
         }
     }
 
-    private fun writeLook(f: Frame, look: Look) {
-        db.update("frame", ContentValues().apply {
+    internal data class Version(val id: Long, val name: String, val look: Look)
+
+    internal suspend fun versions(id: Long): List<Version> = withContext(Dispatchers.IO) {
+        catalogue.withLock {
+            db.rawQuery("SELECT id,name,look FROM edit_version WHERE frame_id=? ORDER BY id DESC", arrayOf(id.toString())).use { c ->
+                buildList { while (c.moveToNext()) add(Version(c.getLong(0), c.getString(1), Look.fromJson(c.getString(2)))) }
+            }
+        }
+    }
+
+    /** Snapshot the live editor, even during the debounce window. No original or proxy is duplicated. */
+    internal suspend fun saveVersion(id: Long, name: String, look: Look) = withContext(Dispatchers.IO) {
+        catalogue.withLock {
+            require(visibleFrame(id) && name.trim().length in 1..40)
+            db.insertOrThrow("edit_version", null, ContentValues().apply {
+                put("frame_id", id); put("name", name.trim()); put("look", look.toJson().toString())
+            })
+        }
+    }
+
+    internal suspend fun removeVersion(id: Long, version: Long) = withContext(Dispatchers.IO) {
+        catalogue.withLock {
+            db.delete("edit_version", "frame_id=? AND id=?", arrayOf(id.toString(), version.toString()))
+        }
+    }
+
+    internal suspend fun proof(frame: Frame, look: Look): Bitmap = withContext(Dispatchers.IO) {
+        Decoder.decode(frame.file, 640, look.lensShading, look.aspect).use {
+            picture(it, look, frame)
+        }
+    }
+
+    // One durable sync journal. Only restore eligible records; never follow a move or overwrite a newer edit.
+    private fun readSync(): SyncUndo? {
+        val photos = rolls.value.flatMap { it.frames }.associateBy { it.id }
+        val originals = mutableListOf<Frame>()
+        var matched = false
+        db.rawQuery("SELECT frame_id,roll_id,revision,look,edited,matched FROM sync_before", null).use { c ->
+            while (c.moveToNext()) {
+                val current = photos[c.getLong(0)] ?: continue
+                val before = c.getInt(2)
+                if (current.rollId != c.getLong(1) || current.revision != before+1) continue
+                matched = c.getInt(5) != 0
+                originals += current.copy(revision = before, look = Look.fromJson(c.getString(3)), edited = c.getInt(4) != 0)
+            }
+        }
+        return originals.firstOrNull()?.let { SyncUndo(it.rollId, originals, matched) }
+    }
+
+    private val _lastSync = MutableStateFlow<SyncUndo?>(null)
+    internal val lastSync: StateFlow<SyncUndo?> = _lastSync
+
+    internal suspend fun sync(plan: SyncPlan): Int = commitSync(plan.source.rollId, plan.changes, plan.source)
+
+    /** A match computes a separate look per target. There is no source frame to follow. */
+    internal suspend fun applyMatchedStyles(projectId: Long, changes: List<Pair<Frame, Look>>, styleId: Long? = null): Int =
+        commitSync(projectId, changes, source = null, styleId = styleId)
+
+    /** Invalid previews and no-ops leave the previous undo journal intact. */
+    private suspend fun commitSync(projectId: Long, changes: List<Pair<Frame, Look>>, source: Frame?,
+                                   styleId: Long? = null): Int =
+        withContext(Dispatchers.IO) {
+            catalogue.withLock {
+                val project = rolls.value.firstOrNull { it.id == projectId } ?: return@withLock 0
+                if (styleId != null && ProjectStyles.list(db, projectId, styleId).isEmpty()) return@withLock 0
+                val verified = project.verifiedSyncChanges(changes, source)
+                if (verified.isEmpty()) return@withLock 0
+                writeBatch(verified) {
+                    db.delete("sync_before", null, null)
+                    for ((before, _) in verified) db.insertOrThrow("sync_before", null, ContentValues().apply {
+                        put("frame_id", before.id); put("roll_id", projectId); put("revision", before.revision)
+                        put("look", before.look.toJson().toString()); put("edited", if (before.edited) 1 else 0)
+                        put("matched", if (source == null) 1 else 0)
+                    })
+                }
+                _lastSync.value = SyncUndo(projectId, verified.map { it.first }, matched = source == null)
+                verified.size
+            }
+        }
+
+    /** Never undo later edits or follow moved photos into another project. Revisions remain monotonic. */
+    internal suspend fun undoSync(batch: SyncUndo): Int = withContext(Dispatchers.IO) {
+        catalogue.withLock {
+            if (_lastSync.value !== batch) return@withLock 0
+            val current = rolls.value.firstOrNull { it.id == batch.projectId }?.frames.orEmpty().associateBy { it.id }
+            val changes = batch.originals.mapNotNull { before ->
+                current[before.id]?.takeIf { it.revision == before.revision + 1 }?.let { it to before.look }
+            }
+            writeBatch(changes, batch.originals.associate { it.id to it.edited }) {
+                db.delete("sync_before", null, null)
+            }
+            _lastSync.value = null
+            changes.size
+        }
+    }
+
+    private fun writeBatch(changes: List<Pair<Frame, Look>>, restoreEdited: Map<Long, Boolean> = emptyMap(),
+                           journal: (() -> Unit)? = null) {
+        if (changes.isEmpty() && journal == null) return
+        db.beginTransaction()
+        try {
+            journal?.invoke()
+            for ((f, look) in changes) check(writeLook(f, look, restoreEdited[f.id] ?: true) == 1)
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+        publish()
+        for ((f, look) in changes) queueThumbnail(f, look, f.revision + 1)
+    }
+
+    /** A mark is never a deletion, and never invalidates a preview or changes the photo's look. */
+    internal suspend fun mark(projectId: Long, ids: Collection<Long>, pick: Pick? = null, rating: Int? = null): Int =
+        withContext(Dispatchers.IO) {
+            require(pick != null || rating != null)
+            require(rating == null || rating in 0..5)
+            catalogue.withLock {
+                val selected = ids.toSet()
+                val targets = rolls.value.firstOrNull { it.id == projectId }?.frames.orEmpty().filter { it.id in selected }
+                if (targets.isEmpty()) return@withLock 0
+                val patch = ContentValues().apply {
+                    if (pick != null) put("picked", pick.code)
+                    if (rating != null) put("rating", rating)
+                }
+                db.beginTransaction()
+                try {
+                    for (f in targets) db.update("frame", patch, "id=? AND roll_id=?", arrayOf(f.id.toString(), projectId.toString()))
+                    db.setTransactionSuccessful()
+                } finally { db.endTransaction() }
+                // Flags never change a recipe or thumbnail. Don't decode the whole library's
+                // recipe JSON for every star tap; publish only the touched project after commit.
+                _rolls.value = rolls.value.map { roll ->
+                    if (roll.id != projectId) roll else roll.copy(frames = roll.frames.map { frame ->
+                        if (frame.id !in selected) frame else frame.copy(pick = pick ?: frame.pick, rating = rating ?: frame.rating)
+                    })
+                }
+                targets.size
+            }
+        }
+
+    private fun writeLook(f: Frame, look: Look, edited: Boolean = true): Int {
+        return db.update("frame", ContentValues().apply {
             put("look", look.toJson().toString())
             put("revision", f.revision + 1)
+            put("edited", if (edited) 1 else 0)
         }, "id=?", arrayOf(f.id.toString()))
     }
 
@@ -355,7 +518,7 @@ class Library(context: Context) {
                 thumbnailGate.withLock {
                     PhotoProxyStore.get(app).acquire(f, look.aspect, look.lensShading, THUMB_EDGE).use {
                         currentCoroutineContext().ensureActive()
-                        renderThumb(it, look, pending, rebateOf(f, look))
+                        renderThumb(it, look, pending, f)
                     }
                 }
                 currentCoroutineContext().ensureActive()
@@ -387,14 +550,28 @@ class Library(context: Context) {
         }
     }
 
-    suspend fun delete(frameIds: Collection<Long>) = withContext(Dispatchers.IO) {
+    suspend fun delete(frameIds: Collection<Long>, projectId: Long? = null) {
+        removePhotos(frameIds, projectId)
+    }
+
+    internal data class PhotoRemoval(val removed: Int, val failed: List<Long>, val unavailable: Int)
+
+    /** Filesystem removals can succeed individually. Keep the surviving records selectable. */
+    internal suspend fun removePhotos(frameIds: Collection<Long>, projectId: Long?): PhotoRemoval = withContext(Dispatchers.IO) {
         catalogue.withLock {
-            val selected = frameIds.distinct().mapNotNull(::frame)
+            val requested = frameIds.distinct()
+            val selected = requested.mapNotNull(::frame).filter { projectId == null || it.rollId == projectId }
             val retained = retainedOriginals(selected.mapTo(HashSet()) { it.id })
-            for (f in selected) {
-                if (deleteOriginal(storedOriginal(f.file), retained)) removeFrameRecord(f.id, f.file)
+            val failed = mutableListOf<Long>()
+            try {
+                for (f in selected) {
+                    if (deleteOriginal(storedOriginal(f.file), retained)) removeFrameRecord(f.id, f.file)
+                    else failed += f.id
+                }
+            } finally {
+                publish()
             }
-            publish()
+            PhotoRemoval(selected.size - failed.size, failed, requested.size - selected.size)
         }
     }
 
@@ -414,7 +591,7 @@ class Library(context: Context) {
                 while (cursor.moveToNext()) originalsInProject += cursor.getLong(0) to cursor.getString(1)
             }
             if (!deleteFiles) {
-                db.update("roll", ContentValues().apply { put("archived", 1) }, "id=?", arrayOf(projectId.toString()))
+                removeProjectEntry(projectId, archive = true)
                 originalsInProject.forEach { (id, _) -> thumbnailJobs.remove(id)?.cancel() }
                 publish()
                 return@withLock ProjectRemoval(projectId, originalsInProject.size, emptyList(), true, true)
@@ -432,43 +609,133 @@ class Library(context: Context) {
                 }
             }
             val projectRemoved = failed.isEmpty()
-            if (projectRemoved) db.delete("roll", "id=?", arrayOf(projectId.toString()))
+            if (projectRemoved) removeProjectEntry(projectId, archive = false)
             publish()
             ProjectRemoval(projectId, removed, failed, projectRemoved, false)
         }
     }
 
+    /** A failed file deletion leaves the project (and its styles) available for a retry. */
+    private fun removeProjectEntry(projectId: Long, archive: Boolean) {
+        val args = arrayOf(projectId.toString())
+        db.transaction {
+            delete("project_style", "roll_id=?", args)
+            val changed = if (archive) update("roll", ContentValues().apply { put("archived", 1) }, "id=?", args)
+                          else delete("roll", "id=?", args)
+            check(changed == 1)
+        }
+    }
+
     /** Projects share the existing roll catalogue; creating one never copies originals. */
-    suspend fun createProject(name: String): Long = withContext(Dispatchers.IO) {
+    private fun insertProject(name: String, notes: String, defaultFilm: String?) =
+        db.insertOrThrow("roll", null, ContentValues().apply {
+            put("name", name.trim().ifEmpty { tr(R.string.ui_0914) })
+            put("notes", notes.trim())
+            put("default_film", defaultFilm)
+            put("created", System.currentTimeMillis())
+        })
+
+    suspend fun createProject(name: String, notes: String = "", defaultFilm: String? = null): Long = withContext(Dispatchers.IO) {
         catalogue.withLock {
-            val id = db.insertOrThrow("roll", null, ContentValues().apply {
-                put("name", name.trim().ifEmpty { tr(R.string.ui_0914) }); put("created", System.currentTimeMillis())
-            })
+            val id = insertProject(name, notes, defaultFilm)
             publish()
             id
         }
     }
 
-    suspend fun moveToProject(frameIds: Collection<Long>, projectId: Long) = withContext(Dispatchers.IO) {
+    /** Styles belong to the visible project, not to any particular frame or globally installed LUT. */
+    suspend fun projectStyles(rollId: Long): List<ProjectStyle> = withContext(Dispatchers.IO) {
+        catalogue.withLock { ProjectStyles.list(db, rollId) }
+    }
+
+    internal suspend fun hasProjectStyle(rollId: Long, id: Long): Boolean = withContext(Dispatchers.IO) {
+        catalogue.withLock { ProjectStyles.list(db, rollId, id).isNotEmpty() }
+    }
+
+    suspend fun saveProjectStyle(rollId: Long, name: String, model: ReferenceModel,
+                                 embedding: FloatArray? = null): ProjectStyle = withContext(Dispatchers.IO) {
         catalogue.withLock {
+            db.transaction {
+                requireVisibleProject(rollId)
+                ProjectStyles.insert(db, rollId, name, model, embedding)
+            }
+        }
+    }
+
+    suspend fun removeProjectStyle(rollId: Long, id: Long): Int = withContext(Dispatchers.IO) {
+        catalogue.withLock {
+            if (!visibleProject(rollId)) return@withLock 0
+            db.delete("project_style", "roll_id=? AND id=?", arrayOf(rollId.toString(), id.toString()))
+        }
+    }
+
+    // A selection made inside one project must never follow photos that have since moved.
+    // Creating the destination and transferring the frames share one transaction.
+    private suspend fun moveFrames(frameIds: Collection<Long>, fromProject: Long?,
+                                   expected: Map<Long, Long>? = null, destination: () -> Long): Pair<Long, Int> = withContext(Dispatchers.IO) {
+        catalogue.withLock {
+            val ids = frameIds.distinct()
+            val projectId: Long
+            var moved = 0
             db.beginTransaction()
             try {
-                var n = db.rawQuery("SELECT COALESCE(MAX(number),0) FROM frame WHERE roll_id=?", arrayOf(projectId.toString())).use { it.moveToFirst(); it.getInt(0) }
+                if (fromProject != null) {
+                    require(ids.isNotEmpty())
+                    requireVisibleProject(fromProject)
+                }
+                projectId = destination()
                 requireVisibleProject(projectId)
-                for (id in frameIds.distinct()) {
-                    val current = db.rawQuery("SELECT frame.roll_id FROM frame JOIN roll ON roll.id=frame.roll_id WHERE frame.id=? AND roll.archived=0", arrayOf(id.toString())).use { if(it.moveToFirst()) it.getLong(0) else null }
-                    if(current != null && current != projectId)
-                        db.update("frame", ContentValues().apply { put("roll_id",projectId); put("number",++n) }, "id=?", arrayOf(id.toString()))
+                var n = db.rawQuery("SELECT COALESCE(MAX(number),0) FROM frame WHERE roll_id=?",
+                    arrayOf(projectId.toString())).use { it.moveToFirst(); it.getInt(0) }
+                for (id in ids) {
+                    val current = db.rawQuery(
+                        "SELECT frame.roll_id FROM frame JOIN roll ON roll.id=frame.roll_id WHERE frame.id=? AND roll.archived=0",
+                        arrayOf(id.toString())).use { if (it.moveToFirst()) it.getLong(0) else null }
+                    if (expected != null) check(current == expected.getValue(id)) { tr(R.string.flow_stale) }
+                    if (fromProject != null) check(current == fromProject && current != projectId)
+                    if (current == null || current == projectId) continue
+                    check(db.update("frame", ContentValues().apply { put("roll_id", projectId); put("number", ++n) },
+                        "id=? AND roll_id=?", arrayOf(id.toString(), current.toString())) == 1)
+                    moved++
                 }
                 db.setTransactionSuccessful()
             } finally { db.endTransaction() }
             publish()
+            projectId to moved
         }
     }
 
-    suspend fun renameRoll(rollId: Long, name: String) = withContext(Dispatchers.IO) {
+    /** The assistant can select across projects. Verify each original membership in one transaction. */
+    internal suspend fun moveVerified(sources: Map<Long, Long>, projectId: Long): Int =
+        moveFrames(sources.keys, fromProject = null, expected = sources) { projectId }.second
+
+    suspend fun moveToProject(frameIds: Collection<Long>, projectId: Long, fromProject: Long? = null): Int =
+        moveFrames(frameIds, fromProject) { projectId }.second
+
+    internal suspend fun moveToNewProject(frameIds: Collection<Long>, fromProject: Long, name: String,
+                                          notes: String, defaultFilm: String?): Long =
+        moveFrames(frameIds, fromProject) { insertProject(name, notes, defaultFilm) }.first
+
+    suspend fun renameRoll(rollId: Long, name: String) = updateProject(rollId, name)
+
+    /** Renaming a dated roll makes it a manual project. A notes-only edit does not. */
+    suspend fun updateProject(rollId: Long, name: String, notes: String? = null) =
+        editProject(rollId, name, notes, false, null)
+
+    internal suspend fun updateProject(rollId: Long, name: String, notes: String, defaultFilm: String?) =
+        editProject(rollId, name, notes, true, defaultFilm)
+
+    private suspend fun editProject(rollId: Long, name: String, notes: String?, changeFilm: Boolean, defaultFilm: String?) = withContext(Dispatchers.IO) {
         catalogue.withLock {
-            db.update("roll", ContentValues().apply { put("name", name) }, "id=? AND archived=0", arrayOf(rollId.toString()))
+            val label = name.trim()
+            require(label.isNotEmpty())
+            requireVisibleProject(rollId)
+            db.update("roll", ContentValues().apply {
+                put("name", label)
+                if (notes != null) put("notes", notes.trim())
+                if (changeFilm) put("default_film", defaultFilm)
+                if (rolls.value.firstOrNull { it.id == rollId }?.name != label) putNull("auto_key")
+            }, "id=? AND archived=0", arrayOf(rollId.toString()))
             publish()
         }
     }
@@ -503,8 +770,8 @@ class Library(context: Context) {
 
     // ---- thumbnails
 
-    private suspend fun renderThumb(small: LinearImage, look: Look, out: File, rebate: Rebate = Rebate()) {
-        val rendered = picture(small, look, rebate)
+    private suspend fun renderThumb(small: LinearImage, look: Look, out: File, frame: Frame? = null) {
+        val rendered = picture(small, look, frame)
         val bitmap = if (rendered.config == Bitmap.Config.ARGB_8888 &&
             rendered.colorSpace == android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB)) rendered else
             Bitmap.createBitmap(rendered.width, rendered.height, Bitmap.Config.ARGB_8888).also {
@@ -521,9 +788,11 @@ class Library(context: Context) {
         }
     }
 
-    /** Persisted library previews use the full engine; workbench interaction uses a separate LUT. */
-    private suspend fun picture(small: LinearImage, look: Look, rebate: Rebate): Bitmap {
-        val base = look.photoOrder(seed = 1L)
+    /** Persisted previews keep legacy grain unchanged; custom LUT texture follows the photo. */
+    private suspend fun picture(small: LinearImage, look: Look, frame: Frame?): Bitmap {
+        val rebate = frame?.let { rebateOf(it, look) } ?: Rebate()
+        val seed = if (frame != null && look.lutTexture.enabled && look.lut) frame.printSeed else 1L
+        val base = look.photoOrder(seed)
         val order = if (rebate.idle) base else base.copy(rebate = rebate)
         val creative = if (look.creative.active) CreativeSource(app).apply(small, look, maxOf(small.width, small.height)) else null
         return try {
@@ -548,7 +817,7 @@ class Library(context: Context) {
         try {
             Decoder.decode(current.file, longEdge, current.look.lensShading, current.look.aspect).use {
                 currentCoroutineContext().ensureActive()
-                renderThumb(it, current.look, pending, rebateOf(current, current.look))
+                renderThumb(it, current.look, pending, current)
             }
             catalogue.withLock {
                 if (this@Library.frame(frame.id)?.revision != current.revision) return@withLock null
@@ -572,12 +841,18 @@ class Library(context: Context) {
     private fun dayName(now: Long = System.currentTimeMillis()): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(now))
 
-    private fun dailyRoll(day: String): Long {
-        db.rawQuery("SELECT id FROM roll WHERE name=? AND archived=0 ORDER BY id DESC LIMIT 1", arrayOf(day)).use {
-            if (it.moveToFirst()) return it.getLong(0)
-        }
+    private fun dailyRoll(day: String): Long = automaticRoll(day)
+
+    // A display name is not a routing key. A same-named manual project must never
+    // receive an unrelated import or camera capture.
+    private fun automaticId(label: String): Long? = db.rawQuery(
+        "SELECT id FROM roll WHERE auto_key=? AND archived=0 ORDER BY id DESC LIMIT 1", arrayOf(label),
+    ).use { if (it.moveToFirst()) it.getLong(0) else null }
+
+    private fun automaticRoll(label: String): Long {
+        automaticId(label)?.let { return it }
         return db.insertOrThrow("roll", null, ContentValues().apply {
-            put("name", day); put("created", System.currentTimeMillis())
+            put("name", label); put("auto_key", label); put("created", System.currentTimeMillis())
         })
     }
 
@@ -591,14 +866,7 @@ class Library(context: Context) {
     }
 
     /** One roll per day for what the camera shoots; a roll that was renamed is left alone and a new one begun. */
-    private fun cameraRoll(kind: String = tr(R.string.ui_0293)): Long {
-        val now = System.currentTimeMillis()
-        val name = "$kind " + dayName(now)
-        db.rawQuery("SELECT id FROM roll WHERE name=? AND archived=0 ORDER BY id DESC LIMIT 1", arrayOf(name)).use {
-            if (it.moveToFirst()) return it.getLong(0)
-        }
-        return db.insertOrThrow("roll", null, ContentValues().apply { put("name", name); put("created", now) })
-    }
+    private fun cameraRoll(kind: String = tr(R.string.ui_0293)): Long = automaticRoll("$kind ${dayName()}")
 
     private fun insertFrame(rollId: Long, file: File, name: String, size: IntArray, metered: Float, look: Look, tethered: Boolean = false): Long {
         requireVisibleProject(rollId)
@@ -675,6 +943,8 @@ class Library(context: Context) {
         thumbnailJobs.remove(id)?.cancel()
         db.beginTransaction()
         try {
+            db.delete("edit_version", "frame_id=?", arrayOf(id.toString()))
+            db.delete("sync_before", "frame_id=?", arrayOf(id.toString()))
             db.delete("print", "frame_id=?", arrayOf(id.toString()))
             db.delete("frame", "id=?", arrayOf(id.toString()))
             db.setTransactionSuccessful()
@@ -685,7 +955,7 @@ class Library(context: Context) {
     private fun publish() {
         val frames = HashMap<Long, ArrayList<Frame>>()
         db.rawQuery(
-            "SELECT frame.id, roll_id, number, file, frame.name, raw, width, height, taken, camera, lens, iso, shutter, aperture, focal, metered, look, revision, tethered FROM frame JOIN roll ON roll.id=frame.roll_id WHERE roll.archived=0 ORDER BY roll_id, number",
+            "SELECT frame.id, roll_id, number, file, frame.name, raw, width, height, taken, camera, lens, iso, shutter, aperture, focal, metered, look, revision, tethered, picked, rating, edited FROM frame JOIN roll ON roll.id=frame.roll_id WHERE roll.archived=0 ORDER BY roll_id, number",
             null,
         ).use { c ->
             while (c.moveToNext()) {
@@ -698,14 +968,16 @@ class Library(context: Context) {
                     aperture = c.getDouble(13), focal = c.getDouble(14), meteredEv = c.getFloat(15),
                     look = Look.fromJson(c.getString(16)),
                     thumb = thumbFile(file, revision), revision = revision, tethered = c.getInt(18) != 0,
+                    pick = Pick.entries.firstOrNull { it.code == c.getInt(19) } ?: Pick.None,
+                    rating = c.getInt(20).coerceIn(0, 5), edited = c.getInt(21) != 0,
                 )
             }
         }
         val rolls = ArrayList<Roll>()
-        db.rawQuery("SELECT id, name, created FROM roll WHERE archived=0 ORDER BY created DESC, id DESC", null).use { c ->
+        db.rawQuery("SELECT id, name, created, notes, default_film FROM roll WHERE archived=0 ORDER BY created DESC, id DESC", null).use { c ->
             while (c.moveToNext()) {
                 val list = frames[c.getLong(0)] ?: arrayListOf()
-                rolls += Roll(c.getLong(0), c.getString(1), c.getLong(2), list)
+                rolls += Roll(c.getLong(0), c.getString(1), c.getLong(2), list, c.getString(3), c.getString(4))
             }
         }
         _rolls.value = rolls
@@ -735,13 +1007,29 @@ class Library(context: Context) {
         return if (ext.length in 1..5 && ext.all { it.isLetterOrDigit() }) ".$ext" else ""
     }
 
-    private class Db(context: Context) : SQLiteOpenHelper(context, "library.db", null, 3) {
+    private class Db(context: Context) : SQLiteOpenHelper(context, "library.db", null, 8) {
         override fun onConfigure(db: SQLiteDatabase) {
             db.enableWriteAheadLogging()
         }
 
+        private fun history(db: SQLiteDatabase) {
+            db.execSQL("""CREATE TABLE IF NOT EXISTS edit_version (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                frame_id INTEGER NOT NULL, name TEXT NOT NULL, look TEXT NOT NULL)""")
+            db.execSQL("CREATE INDEX IF NOT EXISTS versions_by_frame ON edit_version (frame_id,id)")
+            db.execSQL("""CREATE TABLE IF NOT EXISTS sync_before (frame_id INTEGER PRIMARY KEY, roll_id INTEGER NOT NULL,
+                revision INTEGER NOT NULL, look TEXT NOT NULL, edited INTEGER NOT NULL, matched INTEGER NOT NULL DEFAULT 0)""")
+        }
+
+        private fun styles(db: SQLiteDatabase) {
+            db.execSQL("""CREATE TABLE IF NOT EXISTS project_style (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                roll_id INTEGER NOT NULL, name TEXT NOT NULL, model BLOB NOT NULL, embedding_version TEXT, embedding BLOB)""")
+            db.execSQL("CREATE INDEX IF NOT EXISTS styles_by_roll ON project_style (roll_id,id)")
+        }
+
         override fun onCreate(db: SQLiteDatabase) {
-            db.execSQL("CREATE TABLE roll (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created INTEGER NOT NULL, archived INTEGER NOT NULL DEFAULT 0)")
+            history(db)
+            styles(db)
+            db.execSQL("CREATE TABLE roll (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created INTEGER NOT NULL, archived INTEGER NOT NULL DEFAULT 0, notes TEXT NOT NULL DEFAULT '', auto_key TEXT, default_film TEXT)")
             db.execSQL(
                 """CREATE TABLE frame (
                     id INTEGER PRIMARY KEY AUTOINCREMENT, roll_id INTEGER NOT NULL, number INTEGER NOT NULL,
@@ -750,7 +1038,8 @@ class Library(context: Context) {
                     camera TEXT NOT NULL DEFAULT '', lens TEXT NOT NULL DEFAULT '', iso INTEGER NOT NULL DEFAULT 0,
                     shutter REAL NOT NULL DEFAULT 0, aperture REAL NOT NULL DEFAULT 0, focal REAL NOT NULL DEFAULT 0,
                     metered REAL NOT NULL DEFAULT 0, look TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
-                    tethered INTEGER NOT NULL DEFAULT 0)""",
+                    tethered INTEGER NOT NULL DEFAULT 0, picked INTEGER NOT NULL DEFAULT 0,
+                    rating INTEGER NOT NULL DEFAULT 0, edited INTEGER NOT NULL DEFAULT 0)""",
             )
             db.execSQL("CREATE INDEX frame_roll ON frame (roll_id, number)")
             db.execSQL(
@@ -761,10 +1050,36 @@ class Library(context: Context) {
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if (oldVersion < 6) history(db)
+            if (oldVersion < 7) styles(db)
+            // Older sync journals contain ordinary sync operations. Preserve their undo history.
+            // Older catalogues create the current history schema above. Existing v6/7 rows are syncs.
+            if (oldVersion in 6..7) {
+                val missing = db.rawQuery("SELECT * FROM sync_before LIMIT 0", null).use { it.getColumnIndex("matched") < 0 }
+                if (missing) db.execSQL("ALTER TABLE sync_before ADD COLUMN matched INTEGER NOT NULL DEFAULT 0")
+            }
             if (oldVersion < 2) db.execSQL("ALTER TABLE roll ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
             if (oldVersion < 3) {
                 db.execSQL("ALTER TABLE frame ADD COLUMN picked INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE frame ADD COLUMN tethered INTEGER NOT NULL DEFAULT 0")
+            }
+            if (oldVersion < 4) {
+                db.execSQL("ALTER TABLE roll ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE roll ADD COLUMN auto_key TEXT")
+                // Only continue legacy dates with matching on-disk import folders.
+                db.execSQL("""UPDATE roll SET auto_key=name WHERE name GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+                    AND EXISTS (SELECT 1 FROM frame WHERE frame.roll_id=roll.id AND frame.file LIKE roll.name || '/%')""")
+            }
+            if (oldVersion < 5) {
+                db.execSQL("ALTER TABLE roll ADD COLUMN default_film TEXT")
+                // v3/4 upgrades created picked, but fresh installations of those versions did not.
+                val columns = db.rawQuery("PRAGMA table_info(frame)", null).use { cursor ->
+                    buildSet { while (cursor.moveToNext()) add(cursor.getString(1)) }
+                }
+                if ("picked" !in columns) db.execSQL("ALTER TABLE frame ADD COLUMN picked INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE frame ADD COLUMN rating INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE frame ADD COLUMN edited INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE frame SET edited=1 WHERE revision>1")
             }
         }
     }

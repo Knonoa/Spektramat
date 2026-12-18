@@ -239,6 +239,8 @@ struct Group {
     double blur_mm = 0.0;
     double glow = 0.0;
     double leaks = 0.0;
+    double imprint_alpha = 0.0;  // zero for native stock lettering
+    double keyline_mm = 0.0;
 };
 
 // Seven segments, a b c d e f g, as the data back's LCD: glyph units, digit
@@ -1609,7 +1611,7 @@ void imprint_groups(const OverscanLayout& L, const Params& params, double frame_
     // picture, not upright in it. A half-frame camera held level makes a
     // portrait frame with the film running across it, so there the date is
     // upright in the portrait.
-    if (!d.active) return;
+    if (!d.active || d.opacity <= 0.0) return;
     const bool data_style = d.style == "data";
     const std::string date_text = data_style ? std::string() : d.text;
     const std::string data_text = data_style ? d.text : d.data_text;
@@ -1619,12 +1621,22 @@ void imprint_groups(const OverscanLayout& L, const Params& params, double frame_
     const bool is120 = fmt == "120_645" || fmt == "120_6x6" || fmt == "120_6x7" || fmt == "120_6x8" || fmt == "120_6x9";
     if (!is135 && !is120) return;
     Group g;
-    const double e = kMidGrey * std::pow(2.0, d.exposure_ev);
+    g.imprint_alpha = std::clamp(d.opacity, 0.0, 1.0);
+    const double e = kMidGrey * std::pow(2.0, d.exposure_ev) * g.imprint_alpha;
     for (int c = 0; c < 3; ++c) g.exposure[c] = L.date_rgb[c] * e;
     g.blur_mm = 0.015;
     g.glow = d.glow;
     g.leaks = d.leaks;
     const double k = std::clamp(d.size, 0.4, 3.0);
+    g.keyline_mm = 0.045 * k;
+    // Rasterise disjoint lines independently: on 135 the two imprints may
+    // occupy opposite ends of the film, with an entire frame between them.
+    auto flush_line = [&] {
+        if (!g.ops.empty()) {
+            out.push_back(std::move(g));
+            g.ops.clear(); // the other fields are scalars, preserved by the move
+        }
+    };
     // A face's glyphs, laid out in glyph space (x right, y up from the
     // baseline) and mapped to film mm by `place(x, y) -> (s, t)`.
     auto draw = [&](const std::string& text, const std::string& style, double h, auto place) {
@@ -1690,11 +1702,13 @@ void imprint_groups(const OverscanLayout& L, const Params& params, double frame_
         // ~0.3 mm off the gate, on the side away from the stock name (645N):
         // the data from the frame's leading end, the date ending at its far
         // end, so the two never meet. There is no margin without the film.
-        const double h = 0.55 * k;
+        const double line_w = text_width(data_text, "data", 1.0) + text_width(date_text, d.style, 1.0);
+        const double h = std::min(0.55 * k, 0.81 * gw / std::max(line_w, 1.0));
         const double t_base = gt + gh + 0.30 + h;
         if (!data_text.empty()) {
             const double s0 = gs + 0.08 * gw;
             draw(data_text, "data", h, [&](double x, double y, double& ss, double& tt) { ss = s0 + x; tt = t_base - y; });
+            flush_line();
         }
         if (!date_text.empty()) {
             const double s0 = gs + 0.92 * gw - text_width(date_text, d.style, h);
@@ -1708,13 +1722,17 @@ void imprint_groups(const OverscanLayout& L, const Params& params, double frame_
     // reading up the film's width, in the gap before the frame -- or, for a
     // date that shares the film with a data line, the gap after it.
     auto between = [&](const std::string& text, const std::string& style, double h, bool after) {
+        h = std::min(h, 0.96 * gh / std::max(1.0, text_width(text, style, 1.0)));
         const double w = text_width(text, style, h);
         const double s_c = after ? gs + gw + L.pair_adv + 0.5 * gap : gs - 0.5 * gap;
         const double t_c = gt + 0.5 * gh + 0.5 * w;
         draw(text, style, h, [&](double x, double y, double& ss, double& tt) { ss = s_c + 0.5 * h - y; tt = t_c - x; });
     };
     const bool data_drawn = !data_text.empty() && gapped;
-    if (data_drawn) between(data_text, "data", 0.50 * k, false);
+    if (data_drawn) {
+        between(data_text, "data", 0.50 * k, false);
+        flush_line();
+    }
     if (!date_text.empty() && d.placement == "rebate" && gapped) {
         between(date_text, d.style, 0.55 * k, data_drawn);
     } else if (!date_text.empty() || (d.data_in_frame && !data_drawn && !data_text.empty())) {
@@ -1737,6 +1755,7 @@ void imprint_groups(const OverscanLayout& L, const Params& params, double frame_
             fh = turned ? frame_w_mm : frame_h_mm;
         }
         auto in_frame = [&](const std::string& text, const std::string& style, double h, double lift) {
+            h = std::min(h, std::max(0.1, fw - 0.4) / std::max(1.0, text_width(text, style, 1.0) + 0.15));
             const double w = text_width(text, style, h);
             // Kept inside the frame: a large face or an inset past the frame's
             // middle would otherwise carry the text off its edge.
@@ -1823,7 +1842,7 @@ struct Accum {
 
 // Rasterise one group into a canvas-aligned coverage bitmap (its bounding box).
 bool rasterise(const OverscanLayout& L, const Group& g, std::vector<float>& cov, int& x0, int& y0,
-               int& w, int& h) {
+               int& w, int& h, std::vector<float>* keyline = nullptr) {
     double xmin = 1e30, ymin = 1e30, xmax = -1e30, ymax = -1e30;
     auto grow = [&](double s, double t) {
         double x, y;
@@ -1851,7 +1870,7 @@ bool rasterise(const OverscanLayout& L, const Group& g, std::vector<float>& cov,
     if (!(xmax >= xmin) || !(ymax >= ymin)) return false;
     const double effect_mm = std::max(g.glow > 0 ? 0.10 + 0.14 * g.glow : 0.0,
                                       g.leaks > 0 ? 0.28 + 0.40 * g.leaks : 0.0);
-    const double pad = 3.0 + 3.0 * std::max(g.blur_mm, effect_mm) / L.px;
+    const double pad = 3.0 + 3.0 * std::max({g.blur_mm, effect_mm, g.keyline_mm}) / L.px;
     const double cw = double(L.canvas_w), chh = double(L.canvas_h);
     x0 = int(std::clamp(std::floor(xmin - pad), 0.0, cw));
     y0 = int(std::clamp(std::floor(ymin - pad), 0.0, chh));
@@ -1927,6 +1946,14 @@ bool rasterise(const OverscanLayout& L, const Group& g, std::vector<float>& cov,
         std::vector<float> tmp(cov.size());
         gaussian_blur_plane(cov.data(), tmp.data(), w, h, sigma);
         cov.swap(tmp);
+    }
+    // A small soft underprint follows only the strokes. Derive it before
+    // scattered light, so neither glow nor leaks darken the surrounding photo.
+    if (keyline && g.keyline_mm > 0.0) {
+        keyline->resize(cov.size());
+        gaussian_blur_plane(cov.data(), keyline->data(), w, h, std::max(0.65, g.keyline_mm / L.px));
+        for (size_t i = 0; i < cov.size(); ++i)
+            (*keyline)[i] = float(g.imprint_alpha) * std::min(1.f, std::max(cov[i], 1.8f * (*keyline)[i]));
     }
     // Scatter date light without softening the core glyph strokes.
     if (g.glow > 0.0 || g.leaks > 0.0) {
@@ -2503,15 +2530,26 @@ void overscan_imprints(const OverscanLayout& L, const OverscanParams& o, const D
     imprint_groups(L, params, frame_w_mm, frame_h_mm, groups);
     const size_t cw = L.canvas_w;
     for (const Group& g : groups) {
-        std::vector<float> cov;
+        std::vector<float> cov, keyline;
         int x0, y0, w, h;
-        if (!rasterise(L, g, cov, x0, y0, w, h)) continue;
+        if (!rasterise(L, g, cov, x0, y0, w, h, &keyline)) continue;
         parallel_for(h, [&](int ya, int yb) {
             for (int y = ya; y < yb; ++y)
                 for (int x = 0; x < w; ++x) {
-                    const float c = cov[size_t(y) * size_t(w) + size_t(x)];
-                    if (c <= 0.0f) continue;
+                    const size_t j = size_t(y) * size_t(w) + size_t(x);
+                    const float c = cov[j];
+                    const float a = keyline.empty() ? 0.f : keyline[j];
+                    if (c <= 0.f && a <= 0.f) continue;
                     const size_t i = size_t(y0 + y) * cw + size_t(x0 + x);
+                    if (a > 0.f) {
+                        // Added light alone disappears on white. Compress the
+                        // underlying highlights in linear exposure, leaving dark
+                        // scenes, film lettering and the rest of the frame alone.
+                        const float light = (planes[0][i] + 2.f * planes[1][i] + planes[2][i]) * 0.25f;
+                        const float t = std::clamp((light - 0.22f) / 0.60f, 0.f, 1.f);
+                        const float keep = 1.f - a * t * t * (3.f - 2.f * t) * (1.f - 0.04f / std::max(1.f,light));
+                        for (int k = 0; k < 3; ++k) planes[k][i] *= keep;
+                    }
                     for (int k = 0; k < 3; ++k) planes[k][i] += float(c * g.exposure[k]);
                 }
         });

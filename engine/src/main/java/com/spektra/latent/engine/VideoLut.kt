@@ -43,7 +43,7 @@ class VideoLut private constructor(
             val id = Native.newVideoLut()
             try {
                 Native.bakeVideoLut(id, order.film, order.paper, order.scanFilm,
-                    order.floats(), grade, order.model.floats(), size)?.let { throw IOException(it) }
+                    order.pointwiseFloats(), grade, order.model.floats(), size)?.let { throw IOException(it) }
                 val pixels = checkNotNull(Native.videoLutBuffer(id))
                 val digest = MessageDigest.getInstance("SHA-256")
                 val copy = pixels.duplicate()
@@ -63,9 +63,9 @@ class VideoLut private constructor(
                     .put("exposure_ev", order.exposureEv.toDouble()).put("print_exposure", order.printExposure.toDouble())
                     .put("filter_y", order.yShift.toDouble()).put("filter_m", order.mShift.toDouble())
                     .put("grade", JSONArray(grade.toList()))
-                    .put("render_parameters", JSONArray(order.floats().toList()))
+                    .put("render_parameters", JSONArray(order.pointwiseFloats().toList()))
                     .put("model", order.model.toJson())
-                    .put("disabled_effects", JSONArray(listOf("auto_exposure", "halation_scatter", "diffusion",
+                    .put("disabled_effects", JSONArray(listOf("auto_exposure", "lut_texture", "halation_scatter", "diffusion",
                         "lens_blur", "dir_diffusion", "grain", "glare", "unsharp", "highlight_boost", "black_white_correction")))
                 return VideoLut(id, size, metadata)
             } catch (t: Throwable) { Native.freeVideoLut(id); throw t }

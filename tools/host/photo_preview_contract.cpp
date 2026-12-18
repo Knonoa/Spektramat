@@ -26,7 +26,15 @@ int main(int argc, char** argv) {
         return 0;
     }
     int failures = 0;
-    for (float value : {-.5f, -.02f, 0.f, .001f, .18f, 1.f, 20.f, 512.f}) {
+    failures += lt::photo_preview_shape(0.f) != 8.f/32 || lt::photo_preview_shape(1.f) != 23.f/32;
+    failures += lt::photo_preview_unshape(0.f) > -256.f || lt::photo_preview_unshape(1.f) < 256.f;
+    for (int i=0; i<=128; ++i) {
+        float x = i/128.f;
+        const auto v = lt::photo_preview_unshape(x);
+        failures += std::abs(lt::photo_preview_shape(v) - x) > 1e-6f;
+        if (i) failures += v <= lt::photo_preview_unshape((i-1)/128.f);
+    }
+    for (float value : {-512.f, -1.f, -.5f, -.02f, 0.f, .001f, .18f, 1.f, 20.f, 32.f, 512.f}) {
         const float roundtrip = lt::photo_preview_unshape(lt::photo_preview_shape(value));
         failures += std::abs(roundtrip-value) > std::max(1e-5f, std::abs(value)*2e-6f);
     }
@@ -69,9 +77,9 @@ int main(int argc, char** argv) {
             }
             const double rms=std::sqrt(squared/(count*3));
             std::printf("photo cube %d^3 scenario=%d max=%.3f RMS=%.3f codes\n",size,scenario,maximum*255,rms*255);
-            // Small proxy previews are explicitly approximate. The main cube
-            // should remain close while the 33 cube prioritizes list speed.
-            failures += size==65 ? rms>3.0/255 : rms>8.0/255;
+            // Guard the v2 shaper on the five fixed scene/white/space cases.
+            // These are RMS limits in display codes, not per-pixel bounds.
+            failures += size==65 ? rms>0.6/255 : rms>1.5/255;
         }
     }
     std::printf("PHOTO_PREVIEW_FAILURES %d\n",failures);

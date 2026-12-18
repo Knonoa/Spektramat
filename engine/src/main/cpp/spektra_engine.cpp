@@ -672,6 +672,7 @@ struct Engine::Impl {
     const EngineData& data;
     const Cam16Setup& cam16;
     const FontLib* fonts;
+    const FilmProfile* draft = nullptr;
 
     std::string film_key;
     std::unique_ptr<FilmSetup> film;
@@ -721,7 +722,7 @@ struct Engine::Impl {
             finite_range(p.grain.particle_scale_layers[c], 1e-8f, 1e6f, "grain.particle_scale_layers");
             finite_range(p.grain.uniformity[c], 0, 1, "grain.uniformity");
         }
-        const FilmProfile* f = data.film(p.film_stock);
+        const FilmProfile* f = draft && p.film_stock == "@draft" ? draft : data.film(p.film_stock);
         if (!f) throw std::string("unknown film stock: " + p.film_stock);
         const bool scan_film = p.scan_film;
         const PaperProfile* paper = nullptr;
@@ -760,7 +761,7 @@ struct Engine::Impl {
             }
         } else {
             std::ostringstream sk;
-            sk << "film|" << f->stock << '|' << p.use_spectral_lut;
+            sk << "film|" << p.film_stock << '|' << p.use_spectral_lut;
             key_array(sk, p.grain.density_min);
             if (scan_key != sk.str() || !scan) {
                 float lo[3], hi[3];
@@ -1359,7 +1360,7 @@ struct Engine::Impl {
         if (d.active)
             k << "|date:" << d.text << ',' << d.data_text << ',' << d.placement << ',' << d.exposure_ev << ','
               << d.style << ',' << d.size << ',' << d.corner << ',' << d.inset_x << ',' << d.inset_y << ','
-              << d.data_in_frame << ',' << d.leaks << ',' << d.glow << (o.active ? "" : ("," + o.format));
+              << d.data_in_frame << ',' << d.leaks << ',' << d.glow << ',' << d.opacity << (o.active ? "" : ("," + o.format));
         return k.str();
     }
 
@@ -1462,6 +1463,9 @@ bool render_output_size(int w, int h, const RenderParams& p, int& out_w, int& ou
 
 Engine::Engine(const EngineData& data, const Cam16Setup& cam16, const FontLib* fonts)
     : impl_(std::make_unique<Impl>(data, cam16, fonts)) {}
+
+Engine::Engine(const EngineData& data, const Cam16Setup& cam16, const FilmProfile& draft)
+    : Engine(data, cam16) { impl_->draft = &draft; }
 
 Engine::~Engine() = default;
 

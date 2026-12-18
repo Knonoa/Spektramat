@@ -13,8 +13,10 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,18 +46,28 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.spektra.latent.data.Frame
 import com.spektra.latent.data.Recipe
 import com.spektra.latent.engine.FilmEngine
+import com.spektra.latent.engine.LutTexture
 import com.spektra.latent.model.Control
 import com.spektra.latent.model.Controls
 import com.spektra.latent.model.DateBack
+import com.spektra.latent.model.StampContent
+import com.spektra.latent.model.hasEdgeData
+import com.spektra.latent.model.stampContent
+import com.spektra.latent.model.withStamp
+import com.spektra.latent.ui.StampChoices
 import com.spektra.latent.model.EdgeChoices
 import com.spektra.latent.model.Edge
 import com.spektra.latent.model.Finishing
@@ -70,6 +83,13 @@ import com.spektra.latent.ui.Chips
 import com.spektra.latent.ui.Ctl
 import com.spektra.latent.ui.Gap
 import com.spektra.latent.ui.Glyph
+import com.spektra.latent.ui.IconButton
+import com.spektra.latent.ui.LocalOverlays
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.spektra.latent.ui.Ink
 import com.spektra.latent.ui.Opt
 import com.spektra.latent.ui.Ruler
@@ -128,9 +148,9 @@ private fun whole(v: Float) = "${v.roundToInt()}"
 @Composable
 private fun Scale(
     host: LookHost, label: String, value: Float, min: Float, max: Float, step: Float, default: Float,
-    format: (Float) -> String, muted: Boolean = false, write: (Look, Float) -> Look,
+    format: (Float) -> String, muted: Boolean = false, note: String? = null, write: (Look, Float) -> Look,
 ) {
-    Ctl(label, value = format(value), valueSet = value != default, muted = muted) {
+    Ctl(label, value = format(value), valueSet = value != default, muted = muted, note = note) {
         Ruler(label, value, min, max, step, default, { host.change(write(host.look, it)) }, host::commit)
     }
 }
@@ -149,21 +169,71 @@ private fun Note(text: String) {
     Txt(text, Type.micro.copy(lineHeight = 17.6.sp), Modifier.plain.padding(vertical = 10.dp), color = Ink.GlassDim, maxLines = 6)
 }
 
-/** What a LUT stock cannot carry, wherever a film's material would be adjusted. */
+/** How a LUT differs from a spectral stock. */
 @Composable
 internal fun LutStockNote() = Note(
     tr(R.string.ui_0417) +
         tr(R.string.ui_0418),
 )
 
-/** What a LUT stock has in place of the film's material: how much of its look, and its grain. */
+private enum class LutTexturePreset(val label: Int, val texture: LutTexture) {
+    Fine(R.string.lut_texture_fine, LutTexture(enabled = true, grain = 20f, halation = 20f, paper = 8f)),
+    Classic(R.string.lut_texture_classic, LutTexture.Default.copy(enabled = true)),
+    Cinema(R.string.lut_texture_cinema, LutTexture(enabled = true, grain = 70f, halation = 95f, paper = 32f)),
+}
+
+private fun lutPercent(v: Float) = "${v.roundToInt()}%"
+
+/** The workbench jumps here. A preset is one edit, including switching texture on. */
 @Composable
 internal fun LutPanel(host: LookHost, bleed: Dp = TRAY_PAD) {
     val look = host.look
-    Scale(host, tr(R.string.ui_0419), look.lutIntensity, 0f, 200f, 1f, 100f, { "${Math.round(it)}%" }) { l, v -> l.copy(lutIntensity = v) }
-    // the look's grain reads as fine as the frame it is laid on is large
-    if (look.lutGrain) {
-        Scale(host, tr(R.string.ui_0165), look.grain, 0f, 200f, 1f, 100f, { "${Math.round(it)}%" }) { l, v -> l.copy(grain = v) }
+    val texture = look.lutTexture
+    val title = tr(R.string.lut_texture_title)
+    val hint = when {
+        texture.enabled && look.lutGrain -> R.string.lut_texture_on_grain
+        texture.enabled -> R.string.lut_texture_on
+        look.lutGrain -> R.string.lut_texture_off_grain
+        else -> R.string.lut_texture_off
+    }
+    Ctl(title, note = tr(hint), trailing = {
+        Toggle(texture.enabled, { enabled ->
+            val current = host.look
+            host.set(current.copy(lutTexture = current.lutTexture.copy(enabled = enabled)))
+        }, title, Modifier.semantics {
+            toggleableState = if (texture.enabled) ToggleableState.On else ToggleableState.Off
+        })
+    }) {
+        val options = LutTexturePreset.entries.map { Opt(it.name, tr(it.label)) }
+        val selected = LutTexturePreset.entries.firstOrNull { it.texture == texture }?.name
+        val applyPreset: (String) -> Unit = { id ->
+            val preset = LutTexturePreset.valueOf(id).texture
+            if (host.look.lutTexture != preset) host.set(host.look.copy(lutTexture = preset))
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth < 20.dp + 162.dp * LocalDensity.current.fontScale) {
+                Chips(options, selected, applyPreset, wrap = true)
+            } else Seg(options, selected, applyPreset, Modifier.fillMaxWidth(), SegStyle.Workbench, block = true)
+        }
+    }
+    if (texture.enabled) {
+        val defaults = LutTexture.Default
+        Scale(host, tr(R.string.ui_0165), texture.grain, 0f, 200f, 1f, defaults.grain, ::lutPercent) { l, v ->
+            l.copy(lutTexture = l.lutTexture.copy(grain = v))
+        }
+        Scale(host, tr(R.string.ui_0164), texture.halation, 0f, 200f, 1f, defaults.halation, ::lutPercent) { l, v ->
+            l.copy(lutTexture = l.lutTexture.copy(halation = v))
+        }
+        Scale(host, tr(R.string.lut_texture_paper), texture.paper, 0f, 100f, 1f, defaults.paper, ::lutPercent,
+            note = tr(R.string.lut_texture_paper_hint)) { l, v -> l.copy(lutTexture = l.lutTexture.copy(paper = v)) }
+    }
+    Scale(host, tr(R.string.lut_texture_strength), look.lutIntensity, 0f, 200f, 1f, 100f, ::lutPercent) { l, v ->
+        l.copy(lutIntensity = v)
+    }
+    if (!texture.enabled && look.lutGrain) {
+        Scale(host, tr(R.string.lut_texture_builtin_grain), look.grain, 0f, 200f, 1f, 100f, ::lutPercent) { l, v ->
+            l.copy(grain = v)
+        }
     }
     FilmFormatControl(host, bleed)
 }
@@ -180,19 +250,36 @@ internal fun DetailGroup(title: String, changed: Boolean = false, initiallyOpen:
 }
 
 @Composable
-internal fun TonePanel(host: DarkroomState) {
+internal fun TonePanel(host: DarkroomState, previewPrint: Boolean, compact: Boolean, narrow: Boolean, onPreviewPrint: (Boolean) -> Unit) {
     var tool by rememberSaveable { mutableStateOf("exposure") }
     val basic = listOf("exposure", "contrast", "highlights", "shadows", "temperature", "tint", "saturation")
     val tone = basic.map { id -> Controls.scene.first { it.id == id } }
     val more = Controls.scene.filter { it.id !in basic }
     val control = tone.firstOrNull { it.id == tool } ?: tone.first()
-    Ctl(tr(R.string.ui_0422)) {
-        Seg(tone.take(4).map { Opt(it.id, it.label) }, tool, { tool = it }, Modifier.fillMaxWidth(), SegStyle.Workbench, block = true)
+    val style = if (narrow) SegStyle.ToneNarrow else SegStyle.StockFilter
+    // A viewing preference only: both views edit the same look and undo stack.
+    Column(Modifier.fillMaxWidth().padding(vertical = if (compact) 3.dp else 6.dp)) {
+        Seg(listOf(Opt("source", tr(R.string.proof_source)), Opt("print", tr(R.string.proof_print))),
+            if (previewPrint) "print" else "source", { onPreviewPrint(it == "print") },
+            Modifier.fillMaxWidth().padding(bottom = 6.dp), style, block = true)
+        Seg(tone.take(4).map { Opt(it.id, it.label) }, tool, { tool = it },
+            Modifier.fillMaxWidth(), style, block = true, bare = true)
+        Seg(tone.drop(4).map { Opt(it.id, if (it.id == "tint") tr(R.string.ui_0424) else it.label) }, tool, { tool = it },
+            Modifier.fillMaxWidth(), style, block = true, bare = true)
     }
-    Ctl(tr(R.string.ui_0423)) {
-        Seg(tone.drop(4).map { Opt(it.id, if (it.id == "tint") tr(R.string.ui_0424) else it.label) }, tool, { tool = it }, Modifier.fillMaxWidth(), SegStyle.Workbench, block = true)
-    }
-    Scale(host, control, if (control.id == "tint") tr(R.string.ui_0424) else control.label)
+    val label = if (control.id == "tint") tr(R.string.ui_0424) else control.label
+    if (compact) {
+        val value = control.get(host.look)
+        // The selected segment already names this ruler. Keep its entire
+        // scale and a stable-width readout visible on small phone screens.
+        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Ruler(label, value, control.min, control.max, control.step, control.default,
+                { host.change(control.set(host.look, it)) }, host::commit, Modifier.weight(1f))
+            Box(Modifier.widthIn(min = 48.dp), contentAlignment = Alignment.CenterEnd) {
+                Txt(control.format(value), Type.num, color = if (value == control.default) Ink.GlassDim else Ink.Accent)
+            }
+        }
+    } else Scale(host, control, label)
     val look = host.look
     DetailGroup(tr(R.string.ui_0425), more.any { it.get(look) != it.default } || look.vignette != 0f) {
         for (c in more) Scale(host, c)
@@ -208,22 +295,84 @@ internal fun TonePanel(host: DarkroomState) {
 /**
  * @param frame the photograph every stock is shown on; null where there is none (the camera)
  * @param onKeep asks for the current look to be kept as a recipe; null where recipes are only used
+ * @param onLutTexture scrolls the workbench to the LUT controls without editing the look
  */
 @Composable
-internal fun FilmPanel(host: LookHost, frame: Frame?, recipes: List<Recipe>, onKeep: (() -> Unit)?, bleed: Dp = TRAY_PAD, workbench: Boolean = false) {
+internal fun FilmPanel(
+    host: LookHost, frame: Frame?, recipes: List<Recipe>, onKeep: (() -> Unit)?,
+    bleed: Dp = TRAY_PAD, workbench: Boolean = false, onLutTexture: (() -> Unit)? = null,
+) {
     val look = host.look
-    Ctl(tr(R.string.ui_0430), value = shortName(FilmEngine.catalog.film(look.film)?.name ?: look.film), valueSet = true, valueStyle = Type.film.copy(fontSize = 12.5.sp)) {
-        StockRail(filmStocks(), look.film, { host.set(host.look.withFilm(it)) }, frame = frame, look = look, bleed = bleed, previewToggle = workbench)
+    val catalog by FilmEngine.catalogFlow.collectAsStateWithLifecycle()
+    val selected = catalog.film(look.film)
+    val scope = rememberCoroutineScope()
+    val overlays = LocalOverlays.current
+    var starring by remember { mutableStateOf(false) }
+    val label = if (selected?.custom == true) selected.name else shortName(selected?.name ?: look.film)
+    val context = LocalContext.current
+    val preferences = remember(context) { context.getSharedPreferences("appearance", 0) }
+    var previews by remember { mutableStateOf(preferences.getBoolean("filmPickerPreview", true)) }
+    val jump = if (workbench && look.lut) onLutTexture else null
+    val showPreviews = workbench && frame != null
+    val stockName: @Composable RowScope.() -> Unit = {
+        Txt(label, Type.film.copy(fontSize = 12.5.sp), Modifier.weight(1f).padding(horizontal = 10.dp), color = Ink.Accent)
+        if (selected != null) IconButton(
+            if (selected.favorite) Glyph.Starred else Glyph.Star,
+            tr(if (selected.favorite) R.string.lab_favorited else R.string.lab_favorite),
+            onClick = {
+                if (!starring) scope.launch {
+                    starring = true
+                    try {
+                        withContext(Dispatchers.IO) { FilmEngine.editStock(selected.id, favorite = !selected.favorite) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        overlays?.toast(tr(R.string.stock_write_error))
+                    } finally { starring = false }
+                }
+            },
+            on = selected.favorite, enabled = !starring, size = 34.dp,
+        )
     }
-    // LUT stocks show the same format control in LutPanel.
-    if (!look.lut) FilmFormatControl(host, bleed)
-    if (recipes.isNotEmpty() || onKeep != null) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // Long stock names can move down; the jump and preview switch stay on the first row.
+            val split = jump != null && showPreviews && maxWidth < 140.dp + 184.dp * LocalDensity.current.fontScale
+            Column {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (jump != null) {
+                        Btn(tr(R.string.lut_texture_short), jump, size = BtnSize.Small,
+                            kind = if (look.lutTexture.enabled) BtnKind.Key else BtnKind.Glass)
+                    } else Txt(tr(R.string.ui_0430), Type.body)
+                    if (!split) stockName()
+                    if (showPreviews) {
+                        val caption = if (split) Modifier.weight(1f) else Modifier
+                        Txt(tr(R.string.ui_0260), Type.label, caption.padding(end = 8.dp),
+                            color = Ink.GlassDim, align = TextAlign.End, maxLines = if (split) 2 else 1)
+                        Toggle(previews, {
+                            previews = it
+                            preferences.edit().putBoolean("filmPickerPreview", it).apply()
+                        }, tr(R.string.ui_0261))
+                    }
+                }
+                if (split) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, content = stockName)
+            }
+        }
+        Gap(height = 6.dp)
+        StockRail(remember(catalog) { filmStocks(catalog) }, look.film, { host.set(host.look.withFilm(it)) },
+            frame = frame, look = look, bleed = bleed, cartridgeArt = workbench && !previews)
+    }
+    CustomStockTools(selected, catalog, frame, onRecipes = onKeep, bench = host as? DarkroomState) { id, imported ->
+        host.set(if (imported) host.look.withReviewedLut(id) else host.look.withFilm(id))
+    }
+    // Only the workbench moves the format control into the texture section.
+    if (!workbench || !look.lut) FilmFormatControl(host, bleed)
+    if (recipes.isNotEmpty()) {
         Ctl(tr(R.string.ui_0400)) {
             Chips(
                 recipes.map { Opt(it.id.toString(), it.name, Glyph.Recipe) }, null,
                 { id -> recipes.firstOrNull { it.id.toString() == id }?.let { host.set(host.look.withRecipe(it.look)) } },
                 bleed = bleed,
-                trailing = if (onKeep == null) null else ({ Chip(if (recipes.isEmpty()) tr(R.string.ui_0431) else tr(R.string.ui_0432), false, onKeep, icon = Glyph.Plus) }),
             )
         }
     }
@@ -340,32 +489,35 @@ internal fun EdgePanel(host: LookHost, shooting: Shooting?, bleed: Dp = TRAY_PAD
         }
     }
 
-    Switch(tr(R.string.ui_0189), back.on && format.hasDateBack, { enabled -> write { it.copy(on = enabled) } },
-        note = if (format.hasDateBack) null else tr(R.string.ui_0465, (format.label)), enabled = format.hasDateBack)
-    // Keep the stored switches and legacy precedence intact until a user chooses a new mode.
-    val canShort = edge.on && !open && (shot == null || shot.edgeText.isNotEmpty())
-    val canFull = back.on && (shot == null || shot.dataText.isNotEmpty())
-    if (format.hasDateBack && (canShort || canFull || edge.data || back.withData || (back.on && back.face == "data"))) {
-        val dataMode = when {
-            back.on && back.face == "data" -> "only"
-            canFull && back.withData -> "full"
-            canShort && edge.data -> "short"
-            else -> "off"
-        }
-        val choices = listOf(Opt("off", tr(R.string.ui_0035))) +
-            (if (canShort) listOf(Opt("short", tr(R.string.ui_0466))) else emptyList()) +
-            (if (canFull) listOf(Opt("full", tr(R.string.ui_0467)), Opt("only", tr(R.string.ui_0119))) else emptyList())
-        Ctl(tr(R.string.ui_0468), note = if (choices.size == 1) tr(R.string.ui_0469) else null) {
-            Chips(choices, dataMode, { id ->
-                val l = host.look
-                host.set(l.copy(edge = l.edge.copy(data = id == "short"), date = l.date.copy(
-                    withData = id == "full", face = if (id == "only") "data" else l.date.face.takeUnless { it == "data" } ?: "lcd",
-                )))
-            }, bleed = bleed)
+    val active = back.on || look.hasEdgeData
+    Switch(tr(R.string.ui_0189), active && format.hasDateBack, { host.set(host.look.withStamp(it)) },
+        note = if (format.hasDateBack) null else tr(R.string.ui_0465, format.label), enabled = format.hasDateBack)
+    if (!format.hasDateBack) {
+        if (onFormat != null && !edge.on) Btn(tr(R.string.stamp_format), onFormat, size = BtnSize.Small)
+        return
+    }
+    if (!active) return
+    val content = look.stampContent
+    val data = content == StampContent.Parameters
+    val params = if (look.hasEdgeData && !back.withData && back.face != "data") shot?.edgeText else shot?.dataText
+    val note = when {
+        content == StampContent.Date -> null
+        params == null -> tr(R.string.stamp_params_note)
+        params.isEmpty() -> tr(if (data) R.string.stamp_missing else R.string.stamp_missing_both)
+        else -> params
+    }
+    StampChoices(content, note) { host.set(host.look.withStamp(true, it)) }
+    if (!data && shot?.dateText(back.order)?.isEmpty() == true) {
+        Ctl(tr(R.string.stamp_missing_clock)) {
+            Btn(tr(R.string.stamp_short_date), { write { it.copy(order = "ymd") } }, size = BtnSize.Small)
         }
     }
-    if (!back.on || !format.hasDateBack) return
-    val data = back.face == "data"
+    val inMargin = edge.on && !open
+    if (inMargin && (format.roll || content != StampContent.Date)) {
+        Txt(tr(if (format.roll) R.string.stamp_margin else R.string.stamp_gap), Type.label, color = Ink.GlassDim, maxLines = 3)
+    }
+    Scale(host, tr(R.string.stamp_opacity), back.opacity, 0f, 100f, 1f, 100f,
+        { "${whole(it)}%" }, note = tr(R.string.stamp_opacity_note)) { l, v -> l.copy(date = l.date.copy(opacity = v)) }
     if (!data) Ctl(tr(R.string.ui_0470), value = (shot ?: Shooting.today()).dateText(back.order).ifEmpty { tr(R.string.ui_0471) }) {
         Seg(EdgeChoices.faces.filter { it.wire != "data" }.opts(), back.face, { v -> write { it.copy(face = v) } }, Modifier.fillMaxWidth(), SegStyle.Small, block = true)
     }
@@ -381,18 +533,19 @@ internal fun EdgePanel(host: LookHost, shooting: Shooting?, bleed: Dp = TRAY_PAD
             if (back.manual.isNotEmpty()) Btn(tr(R.string.ui_0475), { write { it.copy(manual = "") } }, size = BtnSize.Small)
         }
     }
-    Scale(host, tr(R.string.ui_0476), back.size, 40f, 300f, 5f, 100f, { "${whole(it)}%" }) { l, v -> l.copy(date = l.date.copy(size = v)) }
-    Scale(host, tr(R.string.ui_0477), back.brightness, -2f, 8f, .1f, 3.5f, { String.format(Locale.US, "%.1f EV", it) }) { l, v -> l.copy(date = l.date.copy(brightness = v)) }
-    Scale(host, tr(R.string.ui_0478), back.leaks, 0f, 100f, 1f, 0f, { "${whole(it)}%" }) { l, v -> l.copy(date = l.date.copy(leaks = v)) }
-    Scale(host, tr(R.string.ui_0479), back.glow, 0f, 100f, 1f, 0f, { "${whole(it)}%" }) { l, v -> l.copy(date = l.date.copy(glow = v)) }
-    DetailGroup(tr(R.string.ui_0480), back.copy(on = false, face = DateBack().face, withData = false, manual = "") != DateBack()) {
+    Scale(host, tr(R.string.stamp_size), back.size, 40f, 300f, 5f, 100f, { "${whole(it)}%" }) { l, v -> l.copy(date = l.date.copy(size = v)) }
+    Scale(host, tr(R.string.stamp_brightness), back.brightness, -2f, 8f, .1f, 3.5f, { String.format(Locale.US, "%.1f EV", it) }) { l, v -> l.copy(date = l.date.copy(brightness = v)) }
+    Scale(host, tr(R.string.stamp_leaks), back.leaks, 0f, 100f, 1f, 0f, { "${whole(it)}%" }) { l, v -> l.copy(date = l.date.copy(leaks = v)) }
+    Scale(host, tr(R.string.stamp_glow), back.glow, 0f, 100f, 1f, 0f, { "${whole(it)}%" }) { l, v -> l.copy(date = l.date.copy(glow = v)) }
+    if (data && inMargin) return
+    DetailGroup(tr(R.string.ui_0480), back.order != "ymd" || back.placement != "frame" || back.corner != "br") {
         if (!data) Ctl(tr(R.string.ui_0481)) {
             Chips(EdgeChoices.orders.opts(), back.order, { v -> write { it.copy(order = v) } }, bleed = bleed, wrap = true)
         }
-        if (!format.roll && !open) Ctl(tr(R.string.ui_0482)) {
+        if (!format.roll && inMargin) Ctl(tr(R.string.ui_0482)) {
             Seg(EdgeChoices.placements.opts(), back.placement, { v -> write { it.copy(placement = v) } }, Modifier.fillMaxWidth(), SegStyle.Small, block = true)
         }
-        if (format.roll || open || back.placement == "frame") Ctl(tr(R.string.ui_0483)) {
+        if (!inMargin || (!format.roll && back.placement == "frame")) Ctl(tr(R.string.ui_0483)) {
             Seg(EdgeChoices.corners.opts(), back.corner, { v -> write { it.copy(corner = v) } }, Modifier.fillMaxWidth(), SegStyle.Small, block = true)
         }
     }

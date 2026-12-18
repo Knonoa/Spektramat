@@ -1,0 +1,20 @@
+<resources>
+    <string name="project_switch">Switch project</string>
+    <string name="project_all">All projects</string>
+    <string name="project_edit">Edit project</string>
+    <string name="project_manage">Manage project</string>
+    <string name="project_notes">Background (optional)</string>
+    <string name="project_notes_hint">Location, subject, editing notes…</string>
+    <string name="project_save_failed">Could not save project</string>
+    <string name="project_import">Import photos</string>
+    <string name="project_into">Import into %1$s</string>
+    <string name="project_empty">Import photos here to start editing this project.</string>
+    <string name="project_restore">Show all %1$s photos</string>
+    <string name="project_hidden">All photos are hidden from the workbench. The originals and edits are still in the project.</string>
+    <string name="project_find">Search names and notes</string>
+    <string name="project_no_match">No matching projects</string>
+    <string name="project_daily">Imported photos go into today’s project. Switch projects first to choose another destination.</string>
+    <string name="project_preview">%1$s · %2$s</string>
+    <string name="project_clear">Use today’s project instead</string>
+    <string name="project_move_failed">Could not move photos</string>
+</resources>

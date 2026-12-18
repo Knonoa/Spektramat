@@ -1,0 +1,36 @@
+<resources>
+    <string name="fit_small">Pair %1$d: image too small. Use larger images with the same crop.</string>
+    <string name="fit_aspect">Pair %1$d: aspect ratios differ. Check orientation and export both with the same crop.</string>
+    <string name="fit_duplicate">Pair %1$d reuses a file. Choose a different source and target for each pair.</string>
+    <string name="fit_coverage">Pair %1$d: too few usable areas in common. Avoid transparency, crushed shadows and clipped colours.</string>
+    <string name="fit_flat">Pair %1$d: too few distinct tones. Choose a scene with a wider range of light and shade.</string>
+    <string name="fit_texture">Pair %1$d: cannot verify alignment. Choose clear, distinct details rather than gradients or repeating patterns.</string>
+    <string name="fit_alignment">Pair %1$d: details do not line up. Check the files, crop, rotation and moving subjects. No automatic alignment was applied.</string>
+    <string name="fit_read">Pair %1$d: cannot read a photo. Reselect accessible sRGB images.</string>
+    <string name="fit_no_support">Not enough independent colour or tone variation. Try more varied scenes.</string>
+    <string name="fit_failed">The physical fit failed. Check the base stock and try again.</string>
+    <string name="fit_targets_only">Use targets only · no pair check</string>
+    <string name="fit_check">Checking alignment and tones · %1$d / %2$d</string>
+    <string name="fit_standard">Standard start · refinement %1$d / 30</string>
+    <string name="fit_neural">Neural start · refinement %1$d / 30</string>
+    <string name="fit_unchecked">Unverified · A pair has fewer than 8 usable holdout patches. Try a less clipped scene.</string>
+    <string name="fit_score_failed">Unverified · Could not evaluate the holdout. The fitted settings are unchanged.</string>
+    <string name="fit_error">Low confidence · A pair still has a large error. Check alignment and whether all targets share one look.</string>
+    <string name="fit_tones">Limited · Some tones are underrepresented. Add a scene with both shadows and highlights.</string>
+    <string name="fit_colour">Limited · Few distinct hues. Check a more colourful scene before saving.</string>
+    <string name="fit_sparse">Limited · Few usable patches or weak agreement of edges. Check crop and details.</string>
+    <string name="fit_rank">Limited · Some parameters could not be distinguished and were left neutral.</string>
+    <string name="fit_limit">Limited · The auto fit reached a parameter limit. Try another stock.</string>
+    <string name="fit_marginal">Limited · Small improvement or residual colour error. Compare another scene.</string>
+    <string name="fit_supported">Good match on these pairs. Verify on a different scene before saving.</string>
+    <string name="fit_guarded">Limited data. Used only the standard start with tighter constraints.</string>
+    <string name="fit_used_cold">Training loss: kept the standard start.</string>
+    <string name="fit_used_warm">Training loss: used the neural start.</string>
+    <string name="fit_details">Why this rating?</string>
+    <string name="fit_hide">Hide details</string>
+    <string name="fit_cells">Training patches %1$d / %2$d · Held out %3$d\nLowest edge correlation %4$.2f</string>
+    <string name="fit_zones">Source · shadows %1$d%%, midtones %2$d%%, highlights %3$d%%\nTonal bins %4$d / 16 · Hue bins %5$d / 8</string>
+    <string name="fit_params">Colour samples %2$d%% · Auto fit used %1$d / 9 parameters</string>
+    <string name="fit_worst">Largest current error for one pair: %1$.2f</string>
+    <string name="fit_scope">Holdout patches are from these photos, not new scenes. They only check the result. This rating is not a probability or a measured spectrum.</string>
+</resources>

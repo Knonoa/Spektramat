@@ -1,5 +1,6 @@
 package com.spektra.latent.ui.table
 
+import com.spektra.latent.integration.FilinControl
 import com.spektra.latent.i18n.tr
 import com.spektra.latent.R
 
@@ -10,7 +11,7 @@ import android.graphics.BitmapFactory
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
-import androidx.activity.compose.BackHandler
+import com.spektra.latent.integration.FilinBackHandler
 import androidx.annotation.RequiresApi
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -179,6 +180,7 @@ internal fun TableScreen(
     onOpen: (Long) -> Unit, onStrip: (List<Long>) -> Unit,
     strip: FilmStrip?, stripSession: Int, rollState: RollViewState, onStripChange: (FilmStrip) -> Unit,
     onStripClose: () -> Unit, onStripExport: (PrintFormat) -> Unit,
+    continuePicking: List<Long>? = null, onPickedUp: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as LatentApp
@@ -209,10 +211,17 @@ internal fun TableScreen(
     var panel by remember { mutableStateOf<String?>(null) }   // "lamp" | "turn"
     var hud by remember { mutableStateOf<String?>(null) }
     var size by remember { mutableStateOf(IntSize.Zero) }
-    var picking by remember { mutableStateOf(false) }
+    var picking by rememberSaveable { mutableStateOf(false) }
     var importMode by rememberSaveable { mutableStateOf(TableImport.Loose) }
     var importing by remember { mutableStateOf(false) }
-    var picked by remember { mutableStateOf(emptyList<Long>()) }
+    var picked by rememberSaveable { mutableStateOf(emptyList<Long>()) }
+    LaunchedEffect(continuePicking) {
+        if (continuePicking != null) {
+            picked = continuePicking
+            picking = true
+            onPickedUp()
+        }
+    }
     var exporting by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf<Job?>(null) }
@@ -372,7 +381,7 @@ internal fun TableScreen(
     fun toTable(p: Offset) = Offset((p.x - size.width / 2f - view.x) / view.s, (p.y - size.height / 2f - view.y) / view.s)
     fun toScreen(p: Offset) = Offset(size.width / 2f + view.x + p.x * view.s, size.height / 2f + view.y + p.y * view.s)
 
-    BackHandler(enabled = panel != null || selectedPhoto != null || selectedLoupe != null) {
+    FilinBackHandler(enabled = panel != null || selectedPhoto != null || selectedLoupe != null) {
         if (panel != null) panel = null else select(null, null)
     }
 
@@ -636,7 +645,7 @@ internal fun TableScreen(
                     val ids = doc.placements.map { it.frameId }.distinct().filter(frames::containsKey)
                     IconButton(Glyph.Film, tr(R.string.ui_0706), {
                         if (ids.size in 2..FilmStrip.MAX_FRAMES) onStrip(ids)
-                        else { picked = ids.take(FilmStrip.MAX_FRAMES); picking = true }
+                        else { picked = ids; picking = true }
                     })
                     BarSep()
                     IconButton(Glyph.Share, if (exporting) tr(R.string.ui_0707) else tr(R.string.ui_0708), { save() }, enabled = !exporting && doc.placements.isNotEmpty())
@@ -868,10 +877,13 @@ internal fun TableScreen(
         if (uris.isNotEmpty()) scope.launch {
             importing = true
             try {
-                val result = library.import(uris.take(FilmStrip.MAX_FRAMES))
+                val result = library.import(uris)
+                if (result.added.isEmpty()) return@launch
                 if (mode == TableImport.Strip) {
-                    if (result.added.size >= 2) { picking = false; onStrip(result.added) }
-                    else notice = tr(R.string.ui_0746)
+                    val combined = (picked.filter { library.frame(it) != null } + result.added).distinct()
+                    picked = combined
+                    if (combined.size in 2..FilmStrip.MAX_FRAMES) { picking = false; onStrip(combined) }
+                    else if (combined.size == 1) notice = tr(R.string.workflow_strip_min)
                 } else {
                     picking = false
                     placePhotos(result.added.mapNotNull(library::frame))
@@ -883,26 +895,40 @@ internal fun TableScreen(
 
     // ---- choose the layout at the point where photos are brought to the table
     val selectedIds = picked.filter(frames::containsKey)
+    if (picking) com.spektra.latent.integration.BindPhotoSelection("table", selectedIds) { next ->
+        require(!importing && next.all(frames::containsKey)) { tr(R.string.workflow_verify_targets) }
+        picked = next
+    }
     Sheet(picking, { if (!importing) picking = false }, title = tr(R.string.ui_0747), foot = {
         Btn(tr(R.string.ui_0748), {
             picking = false
             placePhotos(selectedIds.mapNotNull(frames::get))
         }, Modifier.weight(1f), size = BtnSize.Small, enabled = selectedIds.isNotEmpty() && !importing)
-        Btn(tr(R.string.ui_0706), {
+        val rollLabel = when (selectedIds.size) {
+            1 -> tr(R.string.workflow_strip_single)
+            in 2..FilmStrip.MAX_FRAMES -> tr(R.string.workflow_strip_selected, selectedIds.size)
+            else -> tr(R.string.ui_0706)
+        }
+        Btn(rollLabel, {
             picking = false
             onStrip(selectedIds)
         }, Modifier.weight(1f), BtnKind.Key, size = BtnSize.Small, enabled = selectedIds.size in 2..FilmStrip.MAX_FRAMES && !importing)
     }) {
         if (importing) Txt(tr(R.string.ui_0749), Type.body)
         else {
-            Txt(tr(R.string.ui_0750, (FilmStrip.MAX_FRAMES)), Type.micro, color = Ink.GlassDim)
+            val hint = when {
+                selectedIds.size == 1 -> tr(R.string.workflow_strip_more, selectedIds.size)
+                selectedIds.size > FilmStrip.MAX_FRAMES -> tr(R.string.workflow_strip_reduce, selectedIds.size, selectedIds.size - FilmStrip.MAX_FRAMES)
+                else -> tr(R.string.ui_0750, FilmStrip.MAX_FRAMES)
+            }
+            Txt(hint, Type.label, color = Ink.GlassDim, maxLines = 4)
             Gap(height = 8.dp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Btn(tr(R.string.ui_0751), {
                     importMode = TableImport.Loose
                     phonePhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }, Modifier.weight(1f), size = BtnSize.Small)
-                Btn(tr(R.string.ui_0752), {
+                Btn(tr(if (selectedIds.isEmpty()) R.string.ui_0752 else R.string.workflow_strip_add), {
                     importMode = TableImport.Strip
                     phonePhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }, Modifier.weight(1f), size = BtnSize.Small)
@@ -950,6 +976,7 @@ private fun placed(doc: TableDoc, frames: List<Frame>, centre: Offset, view: Vie
 /** One of the table's tools: an icon over its name; lit when what it switches is on. */
 @Composable
 private fun RowScope.Tool(glyph: Glyph, label: String, on: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    FilinControl(label, enabled, state = on) { onClick() }
     Column(
         Modifier.weight(1f).pressable(enabled, sink = .94f, onClick = onClick).clip(RoundedCornerShape(14.dp))
             .semantics { contentDescription = label }.padding(top = 8.dp, bottom = 6.dp),

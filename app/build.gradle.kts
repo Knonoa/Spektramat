@@ -37,6 +37,7 @@ if (filinRuntimeDir != null) {
 android {
     namespace = "com.spektra.latent.app"
     compileSdk = 35
+    ndkVersion = "27.2.12479018" // Use the engine's toolchain to strip packaged native libraries.
 
     defaultConfig {
         applicationId = "com.spektra.latent"

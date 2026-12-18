@@ -1,0 +1,22 @@
+<resources>
+    <string name="batch_proof_short">校樣</string>
+    <string name="batch_proof_title">批次校樣</string>
+    <string name="batch_proof_sync">預覽同步效果</string>
+    <string name="batch_proof_synced">模擬同步後</string>
+    <string name="batch_proof_group">第 %1$d/%2$d 組 · 共 %3$d 張</string>
+    <string name="batch_proof_prev">上一組</string>
+    <string name="batch_proof_next">下一組</string>
+    <string name="batch_proof_progress">本組已處理 %1$d/%2$d</string>
+    <string name="batch_proof_done">已完成 %1$d 張</string>
+    <string name="batch_proof_resume">繼續</string>
+    <string name="batch_proof_waiting">等待中</string>
+    <string name="batch_proof_paused">未處理</string>
+    <string name="batch_proof_memory">記憶體不足</string>
+    <string name="batch_proof_source_error">讀取失敗</string>
+    <string name="batch_proof_render_error">預覽失敗</string>
+    <string name="batch_proof_reference">參考</string>
+    <string name="batch_proof_pair">前後對比</string>
+    <string name="batch_proof_match">與參考對比</string>
+    <string name="batch_proof_embedded">RAW 內嵌預覽</string>
+    <string name="batch_proof_note">唯讀調色預覽，點選照片可對比。顆粒、光暈、片邊和日期以「1:1 成片」或匯出為準。</string>
+</resources>

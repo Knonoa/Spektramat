@@ -1,0 +1,43 @@
+<resources>
+    <!-- Keep each headline and its subheading together. The first pair is the station default. -->
+    <string-array name="news_desk_stories">
+        <item>@string/news_desk_head</item><item>@string/news_desk_detail</item>
+        <item>橘猫突破音速，现场只剩拖影</item><item>目击者说，她只是轻轻晃了一下零食袋。</item>
+        <item>焦点在主角身后两米处被找到</item><item>一旁的栏杆意外获得了整张照片的清晰度。</item>
+        <item>摄影师和相机同时眨了眼</item><item>双方都表示，下次一定提前打招呼。</item>
+        <item>镜头盖交出满分黑场</item><item>评测员证实，画面里没有一处过曝。</item>
+        <item>全家福创眨眼纪录</item><item>记者逐张核实，每张至少有一只眼睛睁着。</item>
+    </string-array>
+    <string-array name="news_field_stories">
+        <item>@string/news_field_head</item><item>@string/news_field_detail</item>
+        <item>拍摄者坚称这就是月亮</item><item>专家暂时无法排除路灯的可能。</item>
+        <item>本台记者晚到一秒</item><item>接下来为您直播事情曾经发生过的地方。</item>
+        <item>目击者称现场非常清晰</item><item>这一说法尚未得到相机证实。</item>
+        <item>主角在快门关闭前离开现场</item><item>目前只有背景愿意接受采访。</item>
+        <item>一根手指封锁了半个现场</item><item>另一半仍可正常参观。</item>
+    </string-array>
+    <string-array name="news_split_stories">
+        <item>@string/news_split_head</item><item>@string/news_split_detail</item>
+        <item>珍稀鸟类在画面外现身</item><item>专家通过仅有的两只脚确认了它的存在。</item>
+        <item>哪边是上方，专家意见不一</item><item>两位嘉宾已把显示器转了九十度。</item>
+        <item>画面经多次放大取得突破</item><item>现在可以确定，这些方格都是像素。</item>
+        <item>一张照片出现三种解释</item><item>摄影师刚刚提出了第四种。</item>
+        <item>画面中发现第二个主角</item><item>也有可能只是镜头上的灰。</item>
+    </string-array>
+    <string-array name="news_paws_stories">
+        <item>嫌疑犬只留下一道残影</item><item>目击猫称，当时听到了零食袋的声音。</item>
+        <item>被告猫当庭获判无罪</item><item>法庭认定，跑得太快的指控应改为快门太慢。</item>
+        <item>闪光灯连闪两次，犬方提出抗议</item><item>摄影师此前承诺只拍最后一张。</item>
+        <item>人猫对峙半小时，拍摄仍无进展</item><item>猫不看镜头，镜头也没对上猫。</item>
+        <item>镜头上发现神秘爪印</item><item>本台记者拒绝提供自己的爪印作比对。</item>
+        <item>专家在空镜头里寻找野生动物</item><item>经提醒，主角一直坐在摄影师身上。</item>
+    </string-array>
+    <string-array name="news_orbit_stories">
+        <item>地球人终于拍到了我们</item><item>经核实，照片里是一盏路灯。</item>
+        <item>首次接触，人类未能对上焦</item><item>舰长表示，飞船已经在原地停了三年。</item>
+        <item>地球发来第二张照片</item><item>上一张经翻译，内容为人类的拇指。</item>
+        <item>角落一像素发现智慧生命</item><item>其余区域仍然不适宜居住。</item>
+        <item>地球突然出现两个月亮</item><item>值班员打开舷窗后，其中一个消失了。</item>
+        <item>银河系将模糊列为地球摄影风俗</item><item>每艘到访飞船都收到了这样的纪念照。</item>
+    </string-array>
+</resources>

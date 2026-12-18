@@ -3,19 +3,29 @@
 #include "lt_preview.hpp"
 
 namespace lt {
-constexpr float kPhotoPreviewShaperScale = 16.f;
-constexpr float kPhotoPreviewShaperStops = 12.f;
-
-// Signed scene-linear range approximately [-256,256], with a precise zero
-// node at 0.5. GPU and native sampler share this transform. Finite values beyond
-// the cube are extrapolated from its boundary instead of silently clamped.
+// photo-signed-log-v2. Piecewise linear in log stops; coordinates below
+// are *intervals of a 33-cube*, not indices into a specific LUT. The 65-cube
+// subdivides exactly the same grid. Zero and SDR white land on nodes 8 and 23.
+// Keep both signed tails (~ +/-260) for negative RAW channels and manual EV.
+// See PhotoPreviewLut.SHAPER_GLSL for the matching highp GPU transform.
+constexpr float kPhotoPreviewShaperScale = 63.f;
 inline float photo_preview_shape(float linear) {
-    return 0.5f + 0.5f * std::copysign((std::log2(1.f / kPhotoPreviewShaperScale + std::abs(linear)) + 4.f) /
-                                     kPhotoPreviewShaperStops, linear);
+    const float t = std::log2(1.f + kPhotoPreviewShaperScale * std::abs(linear));
+    if (linear < 0.f) {
+        const float offset = t <= 5.f ? t * (6.f/5.f) : 6.f + (t - 5.f) * (2.f/9.f);
+        return (8.f - offset) / 32.f;
+    }
+    const float offset = t <= 6.f ? t * 2.5f :
+                         t <= 11.f ? 15.f + (t - 6.f) * (7.f/5.f) : 22.f + (t - 11.f) * (2.f/3.f);
+    return (8.f + offset) / 32.f;
 }
 inline float photo_preview_unshape(float coordinate) {
-    const float x = coordinate * 2.f - 1.f;
-    return std::copysign((std::exp2(std::abs(x) * kPhotoPreviewShaperStops) - 1.f) / kPhotoPreviewShaperScale, x);
+    const float offset = coordinate * 32.f - 8.f;
+    const float t = offset < -6.f ? 5.f + (-offset - 6.f) * 4.5f :
+                    offset < 0.f ? -offset * (5.f/6.f) :
+                    offset <= 15.f ? offset * .4f :
+                    offset <= 22.f ? 6.f + (offset - 15.f) * (5.f/7.f) : 11.f + (offset - 22.f) * 1.5f;
+    return std::copysign((std::exp2(t) - 1.f) / kPhotoPreviewShaperScale, offset);
 }
 
 inline spk::RenderParams photo_preview_pointwise_params(spk::RenderParams p) {

@@ -1,5 +1,6 @@
 package com.spektra.latent.ui
 
+import com.spektra.latent.integration.FilinControl
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -63,6 +64,13 @@ fun Ruler(
     sticky: Boolean = true,
     enabled: Boolean = true,
 ) {
+    FilinControl(name, enabled, "number", "value=$value min=$min max=$max step=$step") { input ->
+        val next = input?.toFloatOrNull()
+        require(next != null && next.isFinite() && next in min..max) { "数值超出范围。" }
+        val rounded = if (step > 0f) min + kotlin.math.round((next - min) / step) * step else next
+        onChange(rounded.coerceIn(min, max))
+        onSettled()
+    }
     val haptic = LocalHapticFeedback.current
     val change by rememberUpdatedState(onChange)
     val settled by rememberUpdatedState(onSettled)
